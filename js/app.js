@@ -317,6 +317,18 @@ async function runUboot() {
     if (nvs && nvs.length === 912) { store.set("j49.nvs", btoa(String.fromCharCode(...nvs))); log("WiFi calibration of this thermostat fetched (" + nvs.length + " bytes)"); }
     else log("no WiFi calibration found in system-config: the thermostat will have a random WiFi address");
   }
+  // root1 too: the stock firmware keeps its second system there. Our kernel finds the mark of
+  // a file system in it, tries to start it, and restarts over and over (seen 28 November 2026).
+  // What the stock kernel cannot read is ours (a system an update wrote): that stays.
+  if (service.parts.find(p => p.name === "root1")) {
+    const c = await service.check("root1");
+    if (c.failed === 0 && c.data > 0) {
+      state("uboot", T("uboot.writing", { name: "root1" }));
+      await service.show(T("panel.bootloader"), 0, 100, "root1");
+      await service.erase("root1");
+      log("root1 erased (it held the second stock system, which the new kernel cannot start)");
+    } else log("root1: " + (c.data ? "holds a J49 system, kept" : "empty"));
+  }
   if (service.parts.find(p => p.name === "scratch")) {
     const c = await service.check("scratch");
     if (c.failed === 0) {

@@ -35,9 +35,10 @@ project.
 
 | File | Size | sha256 |
 |---|---|---|
-| `j49-image-nest-j49.rootfs.jffs2` | 21548920 | `c2df34406754392b3ec0c8c572ebd2c1b3fe1e77a859522319f99744ebb19ba0` |
-| `nest-service-uImage` | 2831164 | `e2e6e713325b313a8a0343bc3e5d475ee952dc3aa74eabcf4318f8d202715860` |
+| `j49-image-nest-j49.rootfs.jffs2` | 27463540 | `4a5be35805e5999a37d1f20d8d15d1b2399f2931f239e30d3f1b3e0c5e8fb6b8` |
+| `nest-service-uImage` | 2832744 | `cc18fced52de148278b52c0b6a4ad830e31ab849b850c6b894a782d98408cb65` |
+| `release.json` | 64 | `24d3de57e24f20c3e926d2d2280a5feeb8ca406ed0603973b3ce7d01d6d8b0d4` |
 | `u-boot.bin` | 246572 | `52aa039f5b36d8cd5108e6bbb69f5dbd60a5c3750404c8d3fbc721d53721ccf0` |
 | `u-boot-nest-j49.uimg` | 548584 | `ae7a0fd748eb7671626593a56a00396f8494296d0f76a4f2528f29444d221cd2` |
-| `uImage-j49-a` | 4943541 | `01dc8afa6576925a4c9230f7aede5db3d16fe82a4f22848a7ca4e197251380a2` |
+| `uImage-j49-a` | 4960869 | `272e53fafe6053fa276d6b46c1daf6d796f941f3ec06101b8a857080b1f0abd2` |
 | `x-load.bin` | 27876 | `aee635f0d09180677fa86fea6797b1ad36f64b112f7eea3a5572ab7f28fd5c21` |
