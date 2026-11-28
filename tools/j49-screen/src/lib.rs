@@ -1734,9 +1734,11 @@ pub fn status_rows() -> Vec<(&'static str, String, u32)> {
     let v = view();
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mem = meminfo.lines().find_map(|l| l.strip_prefix("MemAvailable:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok());
-    let slot = std::fs::read_to_string("/proc/cmdline")
+    // the system that runs is what is mounted on "/": the first program the kernel starts
+    // (nandio) chooses it, the kernel command line is only its default
+    let slot = std::fs::read_to_string("/proc/mounts")
         .ok()
-        .and_then(|c| c.split_whitespace().rev().find_map(|w| w.strip_prefix("root=/dev/mtdblock").map(String::from)))
+        .and_then(|m| m.lines().filter(|l| l.split_whitespace().nth(1) == Some("/")).last().and_then(|l| l.split_whitespace().next()?.strip_prefix("/dev/mtdblock").map(String::from)))
         .map(|n| match n.as_str() {
             "6" => "ROOT0".to_string(),
             "8" => "ROOT1".to_string(),

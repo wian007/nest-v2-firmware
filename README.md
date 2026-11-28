@@ -48,13 +48,17 @@ come later is in the [roadmap](#roadmap).
 <img src="docs/img/splash.png" width="190" alt="The start screen with the J49 logo">
 <img src="docs/img/home.png" width="190" alt="The dial: target and room temperature">
 <img src="docs/img/menu.png" width="190" alt="Menu">
-<img src="docs/img/status.png" width="190" alt="The status page, in Dutch">
+<img src="docs/img/status.png" width="190" alt="The status page">
 </p>
 <p>
 <img src="docs/img/lang.png" width="190" alt="The language question of a first start">
 <img src="docs/img/wifi.png" width="190" alt="WiFi setup: a QR code to join the access point">
 <img src="docs/img/install.png" width="190" alt="The installer at work">
 <img src="docs/img/rescue.png" width="190" alt="No system to start: waiting for the installer">
+</p>
+<p>
+<img src="docs/img/status-2.png" width="190" alt="The status page, scrolled down: battery, memory, flash, system, version, kernel">
+<img src="docs/img/settings.png" width="190" alt="Settings">
 </p>
 
 The web page of the thermostat: [a picture](docs/img/web-page.png).
