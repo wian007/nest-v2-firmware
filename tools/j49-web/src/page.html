@@ -522,6 +522,13 @@ async function start() { show("app"); await refresh(); clearInterval(timer); tim
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) refresh(); });
 (async () => {
   await loadUi();
+  // from the setup access point the address carries a key that logs in without the question
+  // on the thermostat
+  const k = new URLSearchParams(location.search).get("k");
+  if (k) {
+    try { await fetch("/api/login", {method: "POST", credentials: "same-origin", headers: {"X-J49": "1", "X-J49-Key": k}}); } catch (e) {}
+    history.replaceState(null, "", "/");
+  }
   let s = "none"; try { s = (await (await fetch("/api/login", {credentials: "same-origin"})).json()).state; } catch (e) {}
   if (s === "ok") start(); else showLogin();
 })();

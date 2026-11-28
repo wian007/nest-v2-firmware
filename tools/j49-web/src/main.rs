@@ -624,7 +624,26 @@ fn wifi_add(ssid: &str, pass: &str, switch: bool) -> Result<(), String> {
         return Err(tw("err.wifi.later").into());
     }
     if switch {
-        wpa("REASSOCIATE");
+        // REASSOCIATE alone stays on the network that is in use when that one is still good.
+        // SELECT_NETWORK leaves it for the new one; it also switches the others off, so they
+        // are switched on again once the new one is joined, or after a while when it is not
+        // (wrong passphrase, out of reach): then the thermostat goes back to what it knows.
+        wpa(&format!("SELECT_NETWORK {id}"));
+        let want = ssid.to_string();
+        std::thread::spawn(move || {
+            for _ in 0..25 {
+                std::thread::sleep(Duration::from_secs(1));
+                let (state, now) = wifi_status();
+                if state == "COMPLETED" && now == want {
+                    break;
+                }
+            }
+            wpa("ENABLE_NETWORK all");
+            let (state, _) = wifi_status();
+            if state != "COMPLETED" {
+                wpa("REASSOCIATE");
+            }
+        });
     }
     Ok(())
 }
@@ -750,6 +769,42 @@ struct Auth {
     last_ask: u64,
 }
 static AUTH: Mutex<Option<Auth>> = Mutex::new(None);
+
+// ---- the setup access point (j49-wifi) ----
+// While it is open, a phone that joins it is sent to this page (a captive portal), and logs in
+// without the question on the thermostat: the redirect carries a key, made anew each time the
+// access point opens. The key is given only to a client of the access point, and counts only
+// from there and only while it is open. The access point has no password, so whoever is near
+// enough to join it can set the thermostat up; it opens by itself only when no network is
+// configured, and otherwise from the menu on the thermostat.
+const AP_IP: &str = "192.168.4.1";
+static SETUP_KEY: Mutex<(String, String)> = Mutex::new((String::new(), String::new())); // (since, key)
+/// The key of the open access point for this client, or None (no access point, another client).
+fn setup_key(ip: &str) -> Option<String> {
+    if !ip.starts_with("192.168.4.") {
+        return None;
+    }
+    let st = kv("/run/j49-wifi.state");
+    if st.get("mode").map(|m| m != "ap").unwrap_or(true) {
+        return None;
+    }
+    let since = st.get("since").cloned().unwrap_or_default();
+    let mut k = SETUP_KEY.lock().unwrap();
+    if k.0 != since || k.1.is_empty() {
+        *k = (since, random_hex(16)?);
+    }
+    Some(k.1.clone())
+}
+/// Where a GET of a client of the access point is sent instead of answered: a check of the
+/// phone for a way to the internet (any other host name), or our page without the key.
+fn portal_redirect(host: &str, path: &str, query: &str, logged_in: bool, key: &str) -> Option<String> {
+    let ours = host == AP_IP || host.strip_suffix(":80") == Some(AP_IP);
+    let has_key = query.split('&').any(|q| q.starts_with("k="));
+    if !ours || (path == "/" && !has_key && !logged_in) {
+        return Some(format!("http://{AP_IP}/?k={key}"));
+    }
+    None
+}
 
 fn clear_question() {
     let _ = std::fs::remove_file(p("/run/j49-web/pending"));
@@ -976,7 +1031,33 @@ fn handle(mut s: TcpStream) {
     if r.method == "POST" && r.headers.get("x-j49").map(|v| v != "1").unwrap_or(true) {
         return msg(&mut s, "403 Forbidden", tw("err.origin"));
     }
+    let key = setup_key(&ip);
+    if let (Some(key), "GET") = (&key, r.method.as_str()) {
+        let host = r.headers.get("host").map(|h| h.as_str()).unwrap_or("");
+        let query = r.path.split_once('?').map(|x| x.1).unwrap_or("");
+        if let Some(to) = portal_redirect(host, path, query, login_state(&token) == "ok", key) {
+            return respond(&mut s, "302 Found", "text/plain", &format!("Location: {to}\r\n"), "");
+        }
+    }
     match (r.method.as_str(), path) {
+        // the key of the setup access point logs in without the question on the thermostat
+        ("POST", "/api/login") if key.is_some() && r.headers.get("x-j49-key") == key.as_ref() => match random_hex(16) {
+            Some(token) => {
+                if let Some(a) = AUTH.lock().unwrap().as_mut() {
+                    a.sessions.insert(token.clone(), unix_now() + SESSION_SECS);
+                    save_sessions(a);
+                }
+                eprintln!("login with the key of the setup access point from {ip}");
+                respond(
+                    &mut s,
+                    "200 OK",
+                    "application/json",
+                    &format!("Set-Cookie: j49={token}; Path=/; Max-Age={SESSION_SECS}; HttpOnly; SameSite=Strict\r\n"),
+                    "{\"state\":\"ok\"}",
+                )
+            }
+            None => msg(&mut s, "500 Internal Server Error", tw("err.generic")),
+        },
         ("GET", "/") => respond(&mut s, "200 OK", "text/html; charset=utf-8", "", PAGE),
         ("GET", "/api/ui") => json(&mut s, "200 OK", &ui_json()),
         ("GET", "/api/login") => json(&mut s, "200 OK", &format!("{{\"state\":\"{}\"}}", login_state(&token))),
@@ -1189,6 +1270,20 @@ mod tests {
         assert!(check_mqtt("host=h\nport=99999\n").is_err());
         assert!(check_mqtt("host=h\nuser=a#b\n").is_err());
         assert!(check_mqtt("host=h\nclear_password=1\n").unwrap().contains(&("password", String::new())));
+    }
+    #[test]
+    fn portal() {
+        let to = Some("http://192.168.4.1/?k=abc".to_string());
+        // a phone's check for the internet, whatever the path
+        assert_eq!(portal_redirect("connectivitycheck.gstatic.com", "/generate_204", "", false, "abc"), to);
+        assert_eq!(portal_redirect("captive.apple.com", "/hotspot-detect.html", "", true, "abc"), to);
+        // our page: without the key, once; then it is served
+        assert_eq!(portal_redirect("192.168.4.1", "/", "", false, "abc"), to);
+        assert_eq!(portal_redirect("192.168.4.1", "/", "k=abc", false, "abc"), None);
+        assert_eq!(portal_redirect("192.168.4.1", "/", "", true, "abc"), None);
+        assert_eq!(portal_redirect("192.168.4.1:80", "/api/ui", "", false, "abc"), None);
+        // not a client of the access point: no key at all
+        assert_eq!(setup_key("192.168.1.20"), None);
     }
     #[test]
     fn device_rules() {

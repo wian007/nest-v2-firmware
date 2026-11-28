@@ -963,7 +963,7 @@ pub const SETTINGS_DIR: &str = "/var/lib/j49-screen";
 // to the SHT20 reading: the head unit warms the sensor (about +3 C measured while it never sleeps).
 pub static SETPOINT_X10: AtomicI32 = AtomicI32::new(200); // 20.0 C
 pub static HEAT_MODE: AtomicBool = AtomicBool::new(false); // false = off (the safe default)
-pub static OFFSET_X10: AtomicI32 = AtomicI32::new(-30);
+pub static OFFSET_X10: AtomicI32 = AtomicI32::new(-20); // -2.0, the same default as bpd and the web page
 pub static FROST_X10: AtomicI32 = AtomicI32::new(50); // frost protection threshold, 0 = off (bpd acts on it)
 pub static AWAY: AtomicBool = AtomicBool::new(false); // nobody home: bpd aims for AWAY_X10 instead of the setpoint
 pub static AWAY_X10: AtomicI32 = AtomicI32::new(150);
@@ -2377,5 +2377,310 @@ mod tests {
             assert!(notes.iter().map(|n| n.1).sum::<u64>() <= 30_000, "{name} is too long");
         }
         assert!(parse_rtttl("ding").is_none());
+    }
+}
+
+// ======================================================================================
+// A QR code, for the WiFi setup page: the phone reads it and joins the access point.
+// Byte mode, error correction level M, versions 1 to 5 (up to 84 bytes): enough for
+// "WIFI:T:nopass;S:<name>;;" and for a short address. ISO/IEC 18004.
+// ======================================================================================
+pub mod qr {
+    // per version 1..5 at level M: (bytes of data per block, bytes of error correction per block, blocks)
+    const SHAPE: [(usize, usize, usize); 5] = [(16, 10, 1), (28, 16, 1), (44, 26, 1), (32, 18, 2), (43, 24, 2)];
+
+    fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+        let mut r = 0u8;
+        while b != 0 {
+            if b & 1 != 0 {
+                r ^= a;
+            }
+            let hi = a & 0x80 != 0;
+            a <<= 1;
+            if hi {
+                a ^= 0x1d; // x^8 + x^4 + x^3 + x^2 + 1
+            }
+            b >>= 1;
+        }
+        r
+    }
+    /// The error correction bytes of one block (Reed-Solomon, generator of degree `n`).
+    fn rs(data: &[u8], n: usize) -> Vec<u8> {
+        // the generator polynomial (x - 2^0)(x - 2^1)...(x - 2^(n-1)), highest power left out
+        let mut g = vec![0u8; n];
+        g[n - 1] = 1;
+        let mut root = 1u8;
+        for _ in 0..n {
+            for j in 0..n {
+                g[j] = gf_mul(g[j], root);
+                if j + 1 < n {
+                    g[j] ^= g[j + 1];
+                }
+            }
+            root = gf_mul(root, 2);
+        }
+        let mut rem = vec![0u8; n];
+        for &b in data {
+            let f = b ^ rem.remove(0);
+            rem.push(0);
+            for (r, c) in rem.iter_mut().zip(&g) {
+                *r ^= gf_mul(*c, f);
+            }
+        }
+        rem
+    }
+    /// The 15 format bits for level M and this mask.
+    fn format_bits(mask: u32) -> u32 {
+        let data = mask; // level M is 00
+        let mut rem = data;
+        for _ in 0..10 {
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+        }
+        ((data << 10) | rem) ^ 0x5412
+    }
+    fn mask_at(mask: u32, x: usize, y: usize) -> bool {
+        match mask {
+            0 => (x + y) % 2 == 0,
+            1 => y % 2 == 0,
+            2 => x % 3 == 0,
+            3 => (x + y) % 3 == 0,
+            4 => (x / 3 + y / 2) % 2 == 0,
+            5 => x * y % 2 + x * y % 3 == 0,
+            6 => (x * y % 2 + x * y % 3) % 2 == 0,
+            _ => ((x + y) % 2 + x * y % 3) % 2 == 0,
+        }
+    }
+    /// How bad a pattern is for a reader (the four rules of the standard). Lower is better.
+    fn penalty(m: &[bool], n: usize) -> u32 {
+        let at = |x: usize, y: usize| m[y * n + x];
+        let mut p = 0u32;
+        // runs of five or more of one colour, in rows and in columns
+        for swap in [false, true] {
+            for a in 0..n {
+                let mut run = 1;
+                for b in 1..n {
+                    let (now, before) = if swap { (at(a, b), at(a, b - 1)) } else { (at(b, a), at(b - 1, a)) };
+                    if now == before {
+                        run += 1;
+                        if run == 5 {
+                            p += 3;
+                        } else if run > 5 {
+                            p += 1;
+                        }
+                    } else {
+                        run = 1;
+                    }
+                }
+            }
+        }
+        // blocks of two by two
+        for y in 0..n - 1 {
+            for x in 0..n - 1 {
+                let c = at(x, y);
+                if c == at(x + 1, y) && c == at(x, y + 1) && c == at(x + 1, y + 1) {
+                    p += 3;
+                }
+            }
+        }
+        // what looks like a finder pattern: 1011101 with four light modules on one side
+        const A: [bool; 11] = [true, false, true, true, true, false, true, false, false, false, false];
+        for a in 0..n {
+            for b in 0..n.saturating_sub(10) {
+                for swap in [false, true] {
+                    let get = |k: usize| if swap { at(a, b + k) } else { at(b + k, a) };
+                    if (0..11).all(|k| get(k) == A[k]) || (0..11).all(|k| get(k) == A[10 - k]) {
+                        p += 40;
+                    }
+                }
+            }
+        }
+        // far from half dark
+        let dark = m.iter().filter(|d| **d).count();
+        let pct = dark * 100 / (n * n);
+        p += (pct.abs_diff(50) / 5) as u32 * 10;
+        p
+    }
+    /// The code for `text`: its width in modules and the modules, row by row, true = dark.
+    /// None when the text is longer than 84 bytes.
+    pub fn encode(text: &str) -> Option<(usize, Vec<bool>)> {
+        let bytes = text.as_bytes();
+        let ver = (1..=5).find(|v| {
+            let (d, _, b) = SHAPE[v - 1];
+            bytes.len() + 2 <= d * b
+        })?;
+        let (dlen, eclen, blocks) = SHAPE[ver - 1];
+        // the bit stream: mode 0100, eight bits of length, the bytes, 0000, then padding
+        let mut data = Vec::with_capacity(dlen * blocks);
+        let mut acc = 0u32;
+        let mut nbits = 0;
+        let mut put = |v: u32, n: u32, data: &mut Vec<u8>| {
+            acc = (acc << n) | v;
+            nbits += n;
+            while nbits >= 8 {
+                nbits -= 8;
+                data.push((acc >> nbits) as u8);
+            }
+        };
+        put(0b0100, 4, &mut data);
+        put(bytes.len() as u32, 8, &mut data);
+        for &b in bytes {
+            put(b as u32, 8, &mut data);
+        }
+        put(0, 4, &mut data);
+        let mut pad = [0xec, 0x11].into_iter().cycle();
+        while data.len() < dlen * blocks {
+            data.push(pad.next().unwrap());
+        }
+        // error correction per block, then the bytes of the blocks in turn
+        let parts: Vec<&[u8]> = data.chunks(dlen).collect();
+        let ecs: Vec<Vec<u8>> = parts.iter().map(|p| rs(p, eclen)).collect();
+        let mut all = Vec::with_capacity((dlen + eclen) * blocks);
+        for i in 0..dlen {
+            for p in &parts {
+                all.push(p[i]);
+            }
+        }
+        for i in 0..eclen {
+            for e in &ecs {
+                all.push(e[i]);
+            }
+        }
+        // the fixed patterns
+        let n = 17 + 4 * ver;
+        let mut m = vec![false; n * n];
+        let mut fixed = vec![false; n * n];
+        let mut set = |x: usize, y: usize, dark: bool, m: &mut Vec<bool>, fixed: &mut Vec<bool>| {
+            m[y * n + x] = dark;
+            fixed[y * n + x] = true;
+        };
+        for (cx, cy) in [(3i32, 3i32), (n as i32 - 4, 3), (3, n as i32 - 4)] {
+            // a finder pattern with its light border
+            for dy in -4i32..=4 {
+                for dx in -4i32..=4 {
+                    let (x, y) = (cx + dx, cy + dy);
+                    if x < 0 || y < 0 || x >= n as i32 || y >= n as i32 {
+                        continue;
+                    }
+                    let d = dx.abs().max(dy.abs());
+                    set(x as usize, y as usize, d != 2 && d != 4, &mut m, &mut fixed);
+                }
+            }
+        }
+        if ver >= 2 {
+            // one alignment pattern, near the corner without a finder pattern
+            let c = n as i32 - 7;
+            for dy in -2i32..=2 {
+                for dx in -2i32..=2 {
+                    set((c + dx) as usize, (c + dy) as usize, dx.abs().max(dy.abs()) != 1, &mut m, &mut fixed);
+                }
+            }
+        }
+        for i in 8..n - 8 {
+            set(i, 6, i % 2 == 0, &mut m, &mut fixed);
+            set(6, i, i % 2 == 0, &mut m, &mut fixed);
+        }
+        // the places of the format bits (filled in per mask below), and the module that is always dark
+        let format_places = |bit: usize| -> [(usize, usize); 2] {
+            let first = match bit {
+                0..=5 => (8, bit),
+                6 => (8, 7),
+                7 => (8, 8),
+                8 => (7, 8),
+                _ => (14 - bit, 8),
+            };
+            let second = if bit < 8 { (n - 1 - bit, 8) } else { (8, n - 15 + bit) };
+            [first, second]
+        };
+        for bit in 0..15 {
+            for (x, y) in format_places(bit) {
+                set(x, y, false, &mut m, &mut fixed);
+            }
+        }
+        set(8, n - 8, true, &mut m, &mut fixed);
+        // the data: two columns at a time from the right, up and down in turn
+        let mut i = 0;
+        let mut right = n as i32 - 1;
+        while right >= 1 {
+            if right == 6 {
+                right = 5;
+            }
+            for vert in 0..n {
+                for j in 0..2 {
+                    let x = (right - j) as usize;
+                    let upward = (right + 1) & 2 == 0;
+                    let y = if upward { n - 1 - vert } else { vert };
+                    if !fixed[y * n + x] && i < all.len() * 8 {
+                        m[y * n + x] = (all[i >> 3] >> (7 - (i & 7))) & 1 != 0;
+                        i += 1;
+                    }
+                }
+            }
+            right -= 2;
+        }
+        // the mask that reads best
+        let mut best: Option<(u32, Vec<bool>)> = None;
+        for mask in 0..8 {
+            let mut t = m.clone();
+            for y in 0..n {
+                for x in 0..n {
+                    if !fixed[y * n + x] && mask_at(mask, x, y) {
+                        t[y * n + x] = !t[y * n + x];
+                    }
+                }
+            }
+            let f = format_bits(mask);
+            for bit in 0..15 {
+                for (x, y) in format_places(bit) {
+                    t[y * n + x] = (f >> bit) & 1 != 0;
+                }
+            }
+            let p = penalty(&t, n);
+            if best.as_ref().map(|b| p < b.0).unwrap_or(true) {
+                best = Some((p, t));
+            }
+        }
+        best.map(|b| (n, b.1))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        /// `J49_QR_OUT=<file> cargo test qr_picture` writes the code as a PBM picture, to
+        /// read it back with a QR reader (zbarimg).
+        #[test]
+        fn qr_picture() {
+            let Ok(out) = std::env::var("J49_QR_OUT") else { return };
+            let text = std::env::var("J49_QR_TEXT").unwrap_or_else(|_| "WIFI:T:nopass;S:J49-setup-A1B2;;".into());
+            let (n, m) = encode(&text).unwrap();
+            let (q, s) = (4, 6); // light border in modules, pixels per module
+            let w = (n + 2 * q) * s;
+            let mut pbm = format!("P1\n{w} {w}\n");
+            for y in 0..w {
+                for x in 0..w {
+                    let (mx, my) = ((x / s) as i32 - q as i32, (y / s) as i32 - q as i32);
+                    let dark = mx >= 0 && my >= 0 && (mx as usize) < n && (my as usize) < n && m[my as usize * n + mx as usize];
+                    pbm.push(if dark { '1' } else { '0' });
+                    pbm.push(' ');
+                }
+                pbm.push('\n');
+            }
+            std::fs::write(out, pbm).unwrap();
+        }
+        #[test]
+        fn parts() {
+            // known values: two format words, and the error correction of the well-known
+            // "HELLO WORLD" example (version 1, level M)
+            assert_eq!(format_bits(0), 0b101010000010010);
+            assert_eq!(format_bits(5), 0b100000011001110);
+            // Reed-Solomon: the known error correction of the "HELLO WORLD" 1-M example
+            let data = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17];
+            assert_eq!(rs(&data, 10), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+            let (n, m) = encode("WIFI:T:nopass;S:J49-setup-A1B2;;").unwrap();
+            assert_eq!((n, m.len()), (29, 29 * 29));
+            // the corners of the finder patterns, the timing pattern, the dark module
+            assert!(m[0] && m[6] && m[6 * 29] && m[28] && m[28 * 29] && !m[7]);
+            assert!(m[6 * 29 + 8] && !m[6 * 29 + 9] && m[(29 - 8) * 29 + 8]);
+            assert!(encode(&"x".repeat(84)).is_some() && encode(&"x".repeat(85)).is_none());
+        }
     }
 }

@@ -58,6 +58,7 @@ screen.thermostat=THERMOSTAAT
 screen.hotspot=WIFI-HOTSPOT
 screen.wifi_setup=WIFI INSTELLEN
 screen.connect_to=VERBIND EEN TELEFOON OF LAPTOP MET
+screen.scan_or_connect=SCAN, OF VERBIND MET
 screen.then_open=OPEN DAARNA IN EEN BROWSER
 screen.confirm_here=LOG DAAR IN EN BEVESTIG HIER
 screen.click_for_dial=KLIK = WIJZERPLAAT

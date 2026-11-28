@@ -66,6 +66,7 @@ screen.thermostat=THERMOSTAT
 screen.hotspot=WIFI HOTSPOT
 screen.wifi_setup=WIFI SETUP
 screen.connect_to=CONNECT A PHONE OR LAPTOP TO
+screen.scan_or_connect=SCAN, OR CONNECT TO
 screen.then_open=THEN OPEN IN A BROWSER
 screen.confirm_here=LOG IN THERE AND CONFIRM HERE
 screen.click_for_dial=CLICK = DIAL

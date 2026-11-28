@@ -169,6 +169,34 @@ impl Ui {
     }
 }
 
+/// The QR code that lets a phone join the setup access point (it has no password): dark on
+/// white, four pixels to a module, with the light border a reader needs. Made once per name.
+fn wifi_qr(ssid: &str) -> slint::Image {
+    thread_local!(static LAST: std::cell::RefCell<(String, slint::Image)> = Default::default());
+    LAST.with(|l| {
+        let mut l = l.borrow_mut();
+        if l.0 != ssid || l.1.size().width == 0 {
+            // in a WIFI: text these characters of the name are written with a backslash
+            let name: String = ssid.chars().flat_map(|c| if "\\;,:\"".contains(c) { vec!['\\', c] } else { vec![c] }).collect();
+            let image = j49_screen::qr::encode(&format!("WIFI:T:nopass;S:{name};;"))
+                .map(|(n, m)| {
+                    let (border, px) = (3usize, 4usize);
+                    let w = (n + 2 * border) * px;
+                    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, w as u32);
+                    for (i, p) in buf.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+                        let (x, y) = ((i % w) / px, (i / w) / px);
+                        let dark = x >= border && y >= border && x < n + border && y < n + border && m[(y - border) * n + x - border];
+                        p.copy_from_slice(if dark { &[10, 12, 16, 255] } else { &[255, 255, 255, 255] });
+                    }
+                    slint::Image::from_rgba8(buf)
+                })
+                .unwrap_or_default();
+            *l = (ssid.to_string(), image);
+        }
+        l.1.clone()
+    })
+}
+
 /// The logo of the start screen, from src/logo.bin (made by tools/logo/make.py: "J49L", width,
 /// height, 16 colours RGBA, then runs: high four bits = length - 1, low four bits = colour).
 fn logo() -> slint::Image {
@@ -228,11 +256,10 @@ impl Skin for SlintSkin {
                     let (ssid, ip) = WIFI_SETUP.lock().unwrap().clone().unwrap_or_default();
                     ui.screen.set_wifi(WifiInfo {
                         title: t("screen.wifi_setup").into(),
-                        connect_to: t("screen.connect_to").into(),
+                        scan: t("screen.scan_or_connect").into(),
+                        qr: wifi_qr(&ssid),
                         ssid: ssid.into(),
-                        then_open: t("screen.then_open").into(),
-                        ip: ip.into(),
-                        confirm_here: t("screen.confirm_here").into(),
+                        ip: format!("http://{ip}/").into(),
                         click: t("screen.click_for_dial").into(),
                     });
                     ui.screen.set_page(3);

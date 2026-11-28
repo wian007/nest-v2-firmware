@@ -79,10 +79,10 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.11.27-pre3`. The newest release is
-`v2026.11.28-pre1`: an install of nearly the same files was done on one thermostat on
-28 November 2026, but the last changes in it (the logo when the kernel starts, the colours)
-were not run on a thermostat yet. The page changes to it after such a run.
+The installer page installs release `v2026.11.28-pre2`. An install with these files was done
+on one thermostat on 28 November 2026 (the kernel with its logo, the installer); the QR code
+on the WiFi setup page and the captive portal were added after it and were tried on that
+thermostat as programs, not yet with a phone.
 
 Tested on a PC only, not on a thermostat: updates over the network
 ([docs/update.md](docs/update.md)).

@@ -140,10 +140,14 @@ fn open_ap(ssid: &str) -> Option<u32> {
         let _ = wpa(&format!("REMOVE_NETWORK {id}"));
         return None;
     }
-    // wlan0 gets a fixed address and hands out addresses; DHCP option 114 tells a phone where
-    // the page is ("sign in to the network")
+    // wlan0 gets a fixed address and hands out addresses. A phone opens the page by itself
+    // ("sign in to the network") when it sees a captive portal: we are the DNS server and
+    // answer every name with our own address (dns_server), so the phone's check for the
+    // internet lands on j49-web, which sends it to the settings page. We also name ourselves
+    // as the router: without one a phone did not make that check at all (28 November 2026).
+    // No DHCP option 114: it must name an API over HTTPS, which we do not have.
     let net = format!(
-        "# written by j49-wifi while its setup access point is open\n[Match]\nName=wlan0\n\n[Network]\nAddress={AP_IP}/24\nDHCPServer=yes\n\n[DHCPServer]\nPoolOffset=10\nPoolSize=20\nEmitDNS=no\nEmitRouter=no\nSendOption=114:string:http://{AP_IP}/\n"
+        "# written by j49-wifi while its setup access point is open\n[Match]\nName=wlan0\n\n[Network]\nAddress={AP_IP}/24\nDHCPServer=yes\n\n[DHCPServer]\nPoolOffset=10\nPoolSize=20\nEmitDNS=yes\nDNS={AP_IP}\nEmitRouter=yes\nRouter={AP_IP}\n"
     );
     let path = p(AP_NETWORK);
     if let Some(dir) = std::path::Path::new(&path).parent() {
@@ -159,6 +163,58 @@ fn open_ap(ssid: &str) -> Option<u32> {
     networkctl(&["reload"]);
     networkctl(&["reconfigure", "wlan0"]);
     Some(id)
+}
+/// The answer to one DNS question: every name has our address. None: not a question we answer.
+fn dns_answer(q: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
+    // header (12 bytes), one question: name (labels, ends with 0), type, class
+    if q.len() < 17 || q[2] & 0x80 != 0 || u16::from_be_bytes([q[4], q[5]]) != 1 {
+        return None;
+    }
+    let mut i = 12;
+    while *q.get(i)? != 0 {
+        if q[i] & 0xc0 != 0 {
+            return None;
+        }
+        i += 1 + q[i] as usize;
+    }
+    let end = i + 5;
+    if end > q.len() {
+        return None;
+    }
+    let (qtype, qclass) = (u16::from_be_bytes([q[i + 1], q[i + 2]]), u16::from_be_bytes([q[i + 3], q[i + 4]]));
+    let a = qtype == 1 && qclass == 1;
+    let mut r = Vec::with_capacity(end + 16);
+    r.extend_from_slice(&q[..2]);
+    r.extend_from_slice(&[0x84 | (q[2] & 1), 0x00, 0, 1, 0, a as u8, 0, 0, 0, 0]); // answer, authoritative
+    r.extend_from_slice(&q[12..end]);
+    if a {
+        // the name of the question (a pointer to it), type A, class IN, 10 seconds, four bytes
+        r.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 10, 0, 4]);
+        r.extend_from_slice(&ip);
+    }
+    Some(r)
+}
+/// The DNS server of the setup access point: runs only while the access point is open.
+fn dns_server() {
+    let ip: [u8; 4] = AP_IP.parse::<std::net::Ipv4Addr>().map(|a| a.octets()).unwrap_or([192, 168, 4, 1]);
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if !std::path::Path::new(&p(AP_NETWORK)).exists() {
+            continue;
+        }
+        // the address is on wlan0 a moment after the access point opens
+        let Ok(sock) = std::net::UdpSocket::bind((AP_IP, 53)) else { continue };
+        let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
+        eprintln!("j49-wifi: DNS for the setup access point on {AP_IP}");
+        let mut buf = [0u8; 512];
+        while std::path::Path::new(&p(AP_NETWORK)).exists() {
+            if let Ok((n, from)) = sock.recv_from(&mut buf) {
+                if let Some(r) = dns_answer(&buf[..n], ip) {
+                    let _ = sock.send_to(&r, from);
+                }
+            }
+        }
+    }
 }
 fn close_ap(id: u32) {
     let _ = wpa(&format!("REMOVE_NETWORK {id}"));
@@ -212,6 +268,7 @@ fn main() {
         networkctl(&["reconfigure", "wlan0"]);
     }
     write_state("station", "", 0);
+    std::thread::spawn(dns_server);
     eprintln!("j49-wifi: watching wlan0; setup access point would be \"{ssid}\"");
     loop {
         std::thread::sleep(Duration::from_secs(5));
@@ -293,6 +350,25 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dns() {
+        // "example.com" A IN, id 0x1234, recursion wanted
+        let q = [0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c', b'o', b'm', 0, 0, 1, 0, 1];
+        let r = dns_answer(&q, [192, 168, 4, 1]).unwrap();
+        assert_eq!(&r[..2], &[0x12, 0x34]);
+        assert_eq!(r[2] & 0x80, 0x80);
+        assert_eq!(&r[4..8], &[0, 1, 0, 1]);
+        assert_eq!(&r[r.len() - 4..], &[192, 168, 4, 1]);
+        // an AAAA question: answered with no record, so the phone goes on with the A record
+        let mut q6 = q; q6[26] = 28;
+        let r6 = dns_answer(&q6, [192, 168, 4, 1]).unwrap();
+        assert_eq!(&r6[6..8], &[0, 0]);
+        assert_eq!(r6.len(), q.len());
+        // an answer, a cut-off packet: nothing
+        let mut ans = q; ans[2] = 0x81;
+        assert!(dns_answer(&ans, [1, 2, 3, 4]).is_none());
+        assert!(dns_answer(&q[..20], [1, 2, 3, 4]).is_none());
+    }
     #[test]
     fn policy() {
         use Step::*;

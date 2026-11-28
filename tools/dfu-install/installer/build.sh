@@ -47,7 +47,9 @@ elif [ -d "$WORK/kernel-source" ] && [ -f "$WORK/kernel-build-artifacts/.config"
     KSRC="$WORK/kernel-source"
     KOUT="$WORK/dfu-build"
     mkdir -p "$KOUT"
-    [ -f "$KOUT/.config" ] || cp "$WORK/kernel-build-artifacts/.config" "$KOUT/.config"
+    # Always the .config of the Yocto kernel as it is now. (Until 28 November 2026 it was copied
+    # only once: later changes of j49.cfg, such as the logo, never reached the installer kernel.)
+    cp "$WORK/kernel-build-artifacts/.config" "$KOUT/.config"
     DTB="$KOUT/arch/arm/boot/dts/ti/omap/omap3-nest-j49.dtb"
 else
     echo "no kernel source/build in $WORK -- run tools/kernel-firstlight/build.sh $WORK, or pass the Yocto work-shared/nest-j49 dir" >&2
@@ -95,7 +97,7 @@ nix shell \
     #     when there is none. The built-in cmdline roots on root0. The built-in CONFIG_CMDLINE is appended AFTER U-Boot bootargs and the
     #     last root= wins, so root=/dev/mtdblock6 has to live here (the Yocto recipe roots on
     #     root1 = mtdblock8, the B slot). DTB: root0 writable (jffs2 rw), boot0 stays read-only.
-    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock6 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0 fbcon=logo-pos:center\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/no-initramfs.cfg
+    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock6 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 fbcon=logo-pos:center vt.global_cursor_default=0\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/no-initramfs.cfg
     "'"$KSRC"'/scripts/kconfig/merge_config.sh" -m -O '"$KOUT"' "$CONF" '"$WORK"'/no-initramfs.cfg >/dev/null
     $MK olddefconfig
     $MK KBUILD_BUILD_VERSION=j49a-'"$REV"' zImage ti/omap/omap3-nest-j49.dtb
@@ -109,7 +111,7 @@ nix shell \
     #     the unmodified production DTB root0 was read-only under this kernel, so a system on
     #     root1 could not write a new image to the other slot (found 2026-11-26,
     #     update-from-linux.md).
-    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock8 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0 fbcon=logo-pos:center\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/b-slot.cfg
+    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock8 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 fbcon=logo-pos:center vt.global_cursor_default=0\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/b-slot.cfg
     "'"$KSRC"'/scripts/kconfig/merge_config.sh" -m -O '"$KOUT"' "$CONF" '"$WORK"'/b-slot.cfg >/dev/null
     $MK olddefconfig
     $MK KBUILD_BUILD_VERSION=j49b-'"$REV"' zImage ti/omap/omap3-nest-j49.dtb
