@@ -22,6 +22,8 @@ SRC_URI = "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${PV}.tar.xz;name=
            file://0008-input-adbs-a330-nest-j49.patch \
            file://j49.cfg \
            file://omap3-nest-j49.dts \
+           file://j49-logo.bin \
+           file://logo-ppm.py \
            "
 SRC_URI[kernel.sha256sum] = "065fd93fa6cb422f650fb563f15d3e0107c85009f766405993d795fd39796ab1"
 
@@ -44,6 +46,9 @@ do_configure:prepend() {
 		sed -i 's#\(\s*\)omap3-beagle\.dtb \\#\1omap3-beagle.dtb \\\n\1omap3-nest-j49.dtb \\#' \
 			${S}/arch/arm/boot/dts/ti/omap/Makefile
 	fi
+
+	# Our logo in place of the penguin (shown in the middle: fbcon=logo-pos:center).
+	python3 ${UNPACKDIR}/logo-ppm.py ${UNPACKDIR}/j49-logo.bin > ${S}/drivers/video/logo/logo_linux_clut224.ppm
 
 	# defconfig + fragment -> ${B}/.config; kernel_do_configure then runs olddefconfig.
 	oe_runmake -C ${S} O=${B} ${KBUILD_DEFCONFIG}

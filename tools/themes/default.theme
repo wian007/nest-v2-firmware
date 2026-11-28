@@ -1,5 +1,5 @@
-# The default look: dark and soft, after a "neumorphic" music player: a raised disc in the dial
-# with a bevel, rounded rows, the cursor as a pressed-in row, a warm orange that fades to amber.
+# The default look: dark and soft, in the colours of the installer page and the logo: a raised disc in the dial
+# with a bevel, rounded rows, the cursor as a pressed-in row, the yellow of the logo as the accent.
 # A theme is a list of key=value lines; colours are RRGGBB. Copy this file, change it, give it
 # another name ending in .theme, and choose it under Settings > Theme on the device (or with
 # theme=<name> in /var/lib/j49/ui). Themes are looked for in /var/lib/j49/themes (your own) and
@@ -9,26 +9,26 @@ name=DEFAULT
 # soft: rounded rows and buttons, a raised disc in the dial, gradients. flat: plain shapes.
 style=soft
 # the background fades from bg (top) to bg2 (bottom); the same colour twice is no fade
-bg=23262b
-bg2=1b1d21
+bg=0a0c10
+bg2=0a0c10
 # a raised surface (rows, buttons), and the pressed-in row under the cursor
-surface=2c3036
-surface2=1a1c20
+surface=171b24
+surface2=10131a
 # thin lines and empty tracks
-line=363a41
+line=2a3040
 # text: weak, normal, strong
-dim=7d838d
-text=c8cdd5
-strong=eef0f3
+dim=6b7488
+text=d6dae3
+strong=f0f2f6
 # the accent: titles, the dial when the heating is not on. It fades to accent2 on the buttons.
-accent=ff4d17
-accent2=ffb21f
+accent=ffcc00
+accent2=ffcc00
 # the dial and the status line while heating
-heat=ff4d17
-ok=5fbf86
-error=ff5a5f
+heat=ffcc00
+ok=45c16b
+error=e5484d
 # the room temperature
-info=8ab4d6
+info=3dbdc9
 # the word on the start screen (8 characters at most). Which start screen is shown (name,
 # flame or none) is a setting, not part of the theme: splash= in /var/lib/j49/ui.
 splash_text=J49

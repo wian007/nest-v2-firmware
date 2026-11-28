@@ -9,6 +9,8 @@ export struct SplashInfo {
     version: string,
     // true: a flame above a smaller name
     flame: bool,
+    // the logo (the house with J49) in place of the name; an empty image: the name
+    logo: image,
 }
 
 export component SplashFace inherits Rectangle {
@@ -26,6 +28,11 @@ export component SplashFace inherits Rectangle {
         from: 45; to: 45 + 270 * ease; radius: 152 - Theme.dial / 2; thick: Theme.dial;
         line-color: Theme.accent.with-alpha(0.35 + 0.65 * ease);
     }
+    property <bool> has-logo: d.logo.width > 0;
+    if has-logo : Image {
+        x: 56px; y: 42px; width: 208px; height: 204px;
+        source: d.logo; opacity: fade;
+    }
     if d.flame : Path {
         x: 132px; y: 84px; width: 56px; height: 64px; viewbox-width: 14; viewbox-height: 16;
         fill: Theme.heat.with-alpha(fade);
@@ -33,15 +40,16 @@ export component SplashFace inherits Rectangle {
     }
     Text {
         x: 0px; y: d.flame ? 164px : 96px; width: 320px; horizontal-alignment: center;
+        visible: !has-logo;
         text: d.title; color: Theme.strong.with-alpha(d.flame ? fade2 : fade);
         font-family: Theme.text-font; font-size: d.flame ? 30px : 72px;
     }
-    if !d.flame : Text {
+    if !d.flame && !has-logo : Text {
         x: 0px; y: 186px; width: 320px; horizontal-alignment: center;
         text: d.subtitle; color: Theme.accent.with-alpha(fade2); font-family: Theme.text-font; font-size: 22px;
     }
     Text {
-        x: 0px; y: 228px; width: 320px; horizontal-alignment: center;
+        x: 0px; y: has-logo ? 262px : 228px; width: 320px; horizontal-alignment: center;
         text: d.version; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
     }
 }

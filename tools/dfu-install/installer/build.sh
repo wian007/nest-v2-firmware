@@ -95,7 +95,7 @@ nix shell \
     #     when there is none. The built-in cmdline roots on root0. The built-in CONFIG_CMDLINE is appended AFTER U-Boot bootargs and the
     #     last root= wins, so root=/dev/mtdblock6 has to live here (the Yocto recipe roots on
     #     root1 = mtdblock8, the B slot). DTB: root0 writable (jffs2 rw), boot0 stays read-only.
-    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock6 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/no-initramfs.cfg
+    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock6 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0 fbcon=logo-pos:center\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/no-initramfs.cfg
     "'"$KSRC"'/scripts/kconfig/merge_config.sh" -m -O '"$KOUT"' "$CONF" '"$WORK"'/no-initramfs.cfg >/dev/null
     $MK olddefconfig
     $MK KBUILD_BUILD_VERSION=j49a-'"$REV"' zImage ti/omap/omap3-nest-j49.dtb
@@ -109,7 +109,7 @@ nix shell \
     #     the unmodified production DTB root0 was read-only under this kernel, so a system on
     #     root1 could not write a new image to the other slot (found 2026-11-26,
     #     update-from-linux.md).
-    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock8 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/b-slot.cfg
+    printf "CONFIG_INITRAMFS_SOURCE=\"%s\"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\nCONFIG_CMDLINE=\"root=/dev/mtdblock8 rootfstype=jffs2 rootwait mem=64M panic=10 mtdoops.mtddev=oops console=ttyS0,115200n8 console=tty0 fbcon=logo-pos:center\"\n" '"$WORK"'/installer-initramfs.cpio.gz > '"$WORK"'/b-slot.cfg
     "'"$KSRC"'/scripts/kconfig/merge_config.sh" -m -O '"$KOUT"' "$CONF" '"$WORK"'/b-slot.cfg >/dev/null
     $MK olddefconfig
     $MK KBUILD_BUILD_VERSION=j49b-'"$REV"' zImage ti/omap/omap3-nest-j49.dtb

@@ -155,16 +155,39 @@ impl Ui {
     fn splash(&self, lit: f32) {
         let rel = std::fs::read_to_string("/etc/j49-release").unwrap_or_default();
         let version = rel.lines().find_map(|l| l.strip_prefix("commit=")).map(|v| v.trim().chars().take(8).collect::<String>().to_uppercase()).unwrap_or_default();
-        let flame = SPLASH_STYLES[SPLASH_STYLE.load(std::sync::atomic::Ordering::Relaxed) as usize % SPLASH_STYLES.len()] == "flame";
+        let style = SPLASH_STYLES[SPLASH_STYLE.load(std::sync::atomic::Ordering::Relaxed) as usize % SPLASH_STYLES.len()];
+        let flame = style == "flame";
         self.screen.set_splash(SplashInfo {
             progress: if ONCE.load(std::sync::atomic::Ordering::Relaxed) { 1.0 } else { lit / (SPLASH_MS as f32 / 1000.0 * 0.8) },
             title: SPLASH_TITLE.lock().unwrap().clone().into(),
             subtitle: t("screen.thermostat").into(),
             version: version.into(),
             flame,
+            logo: if style == "logo" { logo() } else { slint::Image::default() },
         });
         self.screen.set_page(4);
     }
+}
+
+/// The logo of the start screen, from src/logo.bin (made by tools/logo/make.py: "J49L", width,
+/// height, 16 colours RGBA, then runs: high four bits = length - 1, low four bits = colour).
+fn logo() -> slint::Image {
+    thread_local!(static LOGO: slint::Image = {
+        let d: &[u8] = include_bytes!("logo.bin");
+        let (w, h) = (u16::from_le_bytes([d[4], d[5]]) as u32, u16::from_le_bytes([d[6], d[7]]) as u32);
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
+        let mut out = buf.make_mut_bytes().chunks_exact_mut(4);
+        for run in &d[72..] {
+            let c = &d[8 + (run & 15) as usize * 4..][..4];
+            for _ in 0..=(run >> 4) {
+                if let Some(px) = out.next() {
+                    px.copy_from_slice(c);
+                }
+            }
+        }
+        slint::Image::from_rgba8(buf)
+    });
+    LOGO.with(|l| l.clone())
 }
 
 /// One frame is drawn (a screenshot): the start screen is shown finished.

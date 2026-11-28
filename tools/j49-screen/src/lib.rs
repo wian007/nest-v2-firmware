@@ -92,7 +92,7 @@ pub static TEXTS: Mutex<Option<(&'static Texts, &'static Texts)>> = Mutex::new(N
 pub static UI_LANG: Mutex<String> = Mutex::new(String::new());
 pub static UI_THEME: Mutex<String> = Mutex::new(String::new());
 /// Which start screen: chosen in /var/lib/j49/ui (splash=<style>) or on the web page.
-pub const SPLASH_STYLES: [&str; 3] = ["name", "flame", "none"];
+pub const SPLASH_STYLES: [&str; 4] = ["logo", "name", "flame", "none"]; // the first is the default
 pub static SPLASH_STYLE: AtomicU32 = AtomicU32::new(0);
 pub static SPLASH_TITLE: Mutex<String> = Mutex::new(String::new()); // the large word on the start screen (theme: splash=)
 

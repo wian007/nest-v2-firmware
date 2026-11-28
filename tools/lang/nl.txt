@@ -245,6 +245,7 @@ web.wifi.in_use=(in gebruik)
 web.language=Taal
 web.splash=Startscherm
 web.splash.help=Staat even op het scherm als de thermostaat start.
+web.splash.logo=Logo
 web.splash.name=Naam en ring
 web.splash.flame=Vlam
 web.splash.none=Geen

@@ -141,11 +141,12 @@ static unsigned char block[MAXERASE], back[MAXERASE];
 #include <sys/mman.h>
 #include <math.h>
 #include "font5x7.h"
+#include "logo.h"
 static unsigned char *fb; static int fb_w, fb_h, fb_bpp, fb_line; static struct fb_var_screeninfo fb_var;
 static char show_title[24] = "", show_text[32] = ""; static int show_base, show_span = 100, show_pct = -1;
 #define C_BG 0x0a0c10
 #define C_TRACK 0x171b24
-#define C_ACCENT 0xf0b429
+#define C_ACCENT 0xffcc00
 #define C_TEXT 0xd6dae3
 #define C_DIM 0x6b7488
 #define C_OK 0x45c16b
@@ -187,6 +188,25 @@ static void text_mid(int y, const char *s, int scale, unsigned rgb)
 {
     text_at(fb_w / 2 - ((int)strlen(s) * 6 * scale - scale) / 2, y, s, scale, rgb);
 }
+/* The logo: with the wrench while the installer works (install, backup, restore); with the
+ * stethoscope when this kernel found no system to start and waits for help. The format is
+ * that of tools/logo/make.py: "J49L", width, height, 16 colours RGBA, runs. */
+static const unsigned char *show_logo = logo_install;
+static void logo_at(const unsigned char *d, int cx, int top)
+{
+    int w = d[4] | d[5] << 8, h = d[6] | d[7] << 8, x = 0, y = 0; const unsigned char *pal = d + 8, *p = d + 8 + 64;
+    while (y < h) {
+        int n = (*p >> 4) + 1; const unsigned char *c = pal + (*p & 15) * 4; unsigned a = c[3];
+        p++;
+        while (n-- && y < h) {
+            if (a) px(cx - w / 2 + x, top + y,
+                      ((c[0] * a + ((C_BG >> 16) & 255) * (255 - a)) / 255) << 16 |
+                      ((c[1] * a + ((C_BG >> 8) & 255) * (255 - a)) / 255) << 8 |
+                      ((c[2] * a + (C_BG & 255) * (255 - a)) / 255));
+            if (++x == w) { x = 0; y++; }
+        }
+    }
+}
 /* The whole screen: a ring from bottom-left round to bottom-right, filled up to pct. */
 static void draw(int pct)
 {
@@ -207,10 +227,10 @@ static void draw(int pct)
         }
         px(x, y, c);
     }
-    text_mid(cy - 96, "J49", 3, C_ACCENT);
-    text_mid(cy - 60, show_title[0] ? show_title : "INSTALLER", 2, C_TEXT);
-    if (show_pct >= 0 || pct > 0) { snprintf(num, sizeof num, "%d%%", pct); text_mid(cy - 24, num, 5, C_TEXT); }
-    text_mid(cy + 36, show_text, 2, C_DIM);
+    logo_at(show_logo, cx, cy - 130);
+    text_mid(cy + 8, show_title[0] ? show_title : show_logo == logo_rescue ? "RESCUE" : "INSTALLER", 2, C_TEXT);
+    if (show_pct >= 0 || pct > 0) { snprintf(num, sizeof num, "%d%%", pct); text_mid(cy + 28, num, 4, C_TEXT); }
+    text_mid(cy + 60, show_text, 2, C_DIM);
     show_pct = pct;
 }
 /* One line of small text low on the screen, without drawing the rest again: what nandio is
@@ -225,8 +245,8 @@ static void status(const char *fmt, ...)
     k = open("/dev/kmsg", O_WRONLY);
     if (k >= 0) { char l[64]; int n = snprintf(l, sizeof l, "nandio: %s\n", text); if (write(k, l, n) < 0) { /* no kernel log */ } close(k); }
     if (!fb) return;
-    for (y = fb_h / 2 + 62; y < fb_h / 2 + 62 + 9; y++) for (x = fb_w / 2 - 110; x < fb_w / 2 + 110; x++) px(x, y, C_BG);
-    text_mid(fb_h / 2 + 63, text, 1, C_DIM);
+    for (y = fb_h / 2 + 80; y < fb_h / 2 + 80 + 9; y++) for (x = fb_w / 2 - 100; x < fb_w / 2 + 100; x++) px(x, y, C_BG);
+    text_mid(fb_h / 2 + 81, text, 1, C_DIM);
 }
 /* Progress inside the command that runs now: done of total. Redraws when the number changes. */
 static void progress(unsigned long done, unsigned long total)
@@ -796,10 +816,13 @@ static void boot_system(void)
     if (dev[0] && slot[1][0] && !strcmp(dev, slot[1])) first = 1;
     pick = slot_pick();
     if (pick >= 0 && slot[pick][0]) first = pick;
-    /* the chosen one; when there is no system in it, the other one, before giving up */
+    /* the chosen one */
     if (slot[first][0]) start_from(slot[first]);
     else if (dev[0]) start_from(dev);
-    if (slot[!first][0]) { load_parts(); start_from(slot[!first]); }
+    /* the other one only when a record names the slots: then an update wrote both. Without a
+     * record the other slot may hold the stock system, which this kernel cannot read: started,
+     * the board restarts over and over, and the installer is never reached (28 November 2026). */
+    if (pick >= 0 && slot[!first][0]) { load_parts(); start_from(slot[!first]); }
 }
 int main(int argc, char **argv)
 {
@@ -834,6 +857,8 @@ int main(int argc, char **argv)
      * (seen on the device: "no partition table"). Mounting it twice does no harm. */
     if (!fake && !is_init) { mkdir("/proc", 0555); mount("proc", "/proc", "proc", 0, NULL); }
     fb_open();
+    /* as init under our own kernel we are here because there is no system to start */
+    { struct utsname u; if (is_init && !uname(&u) && strncmp(u.release, "2.6.", 4)) show_logo = logo_rescue; }
     draw(0);
     status("LINE OPEN");
     while (load_parts()) {
@@ -886,6 +911,7 @@ int main(int argc, char **argv)
             for (q = t; *q; q++) if (*q == '_') *q = ' ';
             for (q = x; *q; q++) if (*q == '_') *q = ' ';
             strcpy(show_title, t); strcpy(show_text, x);
+            show_logo = logo_install;                  /* the installer is at work now */
             show_base = b < 0 ? 0 : b > 100 ? 100 : b; show_span = sp < 0 ? 0 : sp > 100 - show_base ? 100 - show_base : sp;
             show_pct = -1; draw(show_base);
             say("OK");

@@ -506,7 +506,7 @@ static int dispc_init(void)
 #define DIM     0xFF6B7488UL
 #define TEXT    0xFFD6DAE3UL
 #define STRONG  0xFFF0F2F6UL
-#define GOLD    0xFFF0B429UL
+#define GOLD    0xFFFFCC00UL
 #define GOLD_L  0xFFFFD566UL
 #define GREEN   0xFF45C16BUL
 #define RED     0xFFE5484DUL

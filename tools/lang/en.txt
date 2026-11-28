@@ -253,6 +253,7 @@ web.wifi.in_use=(in use)
 web.language=Language
 web.splash=Start screen
 web.splash.help=Shown for a moment when the thermostat starts.
+web.splash.logo=Logo
 web.splash.name=Name and ring
 web.splash.flame=Flame
 web.splash.none=None

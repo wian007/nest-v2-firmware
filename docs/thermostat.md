@@ -97,8 +97,9 @@ backplate with a Heat Link: the relay follows the demand (`backplate-heatlink-fl
 
 A dial like the thermostat card of Home Assistant, on the round panel.
 
-- **Dial:** an arc around the edge from 9 to 32 degrees, filled up to the target (orange while
-  the Heat Link switch is on, amber otherwise, nothing in mode off); a small tick marks the room
+- **Dial:** an arc around the edge from 9 to 32 degrees, filled up to the target (the colour
+  `heat` of the theme while the Heat Link switch is on, `accent` otherwise, both the yellow of
+  the logo in the default theme; nothing in mode off); a small tick marks the room
   temperature. In the middle the target temperature large, under it the room temperature and
   humidity and the next change of the schedule. Above it one line says what the heating does
   (heating, calling for heat, waiting m:ss, idle, away, frost protection, off, no backplate), with

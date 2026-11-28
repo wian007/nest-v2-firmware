@@ -25,7 +25,13 @@ OUT="${OUT:-$HERE/../payload/nest-service-uImage}"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nest-service-in.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-cp "$HERE/../nandio/nandio.c" "$HERE/../nandio/font5x7.h" "$WORK/"
+cp "$HERE/../nandio/nandio.c" "$HERE/../nandio/font5x7.h" "$HERE/../nandio/logo.h" "$WORK/"
+
+# The start logo of this kernel: ours with the wrench, over the whole panel (the tree has a
+# logo of 320x320 of its own in that place). Put back after the build, like the initramfs.
+LOGO_PPM="$DEV/linux/drivers/video/logo/logo_hass_omap_clut224.ppm"
+cp "$LOGO_PPM" "$WORK/logo.orig"
+python3 "$HERE/../../../meta-j49/recipes-kernel/linux/files/logo-ppm.py" "$HERE/logo-install.bin" 320 320 > "$WORK/logo.ppm"
 
 # Everything below runs as root in the container: device nodes cannot be made otherwise, and
 # a cpio packed without them boots into a system without a console.
@@ -39,7 +45,7 @@ mkdir -p bin lib dev proc sys tmp
 chmod 1777 tmp
 
 # nandio, static, as /init
-cp /in/font5x7.h /tmp/font5x7.h; cp /in/nandio.c /tmp/nandio.c
+cp /in/font5x7.h /tmp/font5x7.h; cp /in/logo.h /tmp/logo.h; cp /in/nandio.c /tmp/nandio.c
 arm-none-linux-gnueabi-gcc -O2 -Wall -static -o init /tmp/nandio.c -lm
 arm-none-linux-gnueabi-strip init
 arm-none-linux-gnueabi-readelf -d init 2>/dev/null | grep -q NEEDED && { echo "FATAL: init is not static" >&2; exit 1; }
@@ -92,13 +98,16 @@ BACKUP="${TMPDIR:-/tmp}/initramfs_data_gen.cpio.orig"
 cp "$DEV/initramfs_data_gen.cpio" "$BACKUP" 2>/dev/null || true
 IMG=$(docker build -q "$DFU_ATTACK")
 docker run --rm -v "$DFU_ATTACK:/src" -v "$WORK:/in:ro" "$IMG" bash /in/stage.sh
+cp "$WORK/logo.ppm" "$LOGO_PPM"
 docker run --rm -v "$DFU_ATTACK:/src" -w /src/Dev "$IMG" bash -lc '
   export PATH=/src/Dev/toolchain/arm-2008q3/bin:$PATH
   rm -f linux/usr/initramfs_data.o linux/usr/initramfs_data.cpio* linux/usr/.initramfs_data.*
+  rm -f linux/drivers/video/logo/logo_hass_omap_clut224.[co]
   make -C linux ARCH=arm CROSS_COMPILE=arm-none-linux-gnueabi- -j$(nproc) uImage
 '
 mkdir -p "$(dirname "$OUT")"
 cp "$DEV/linux/arch/arm/boot/uImage" "$OUT"
 [ -f "$BACKUP" ] && cp "$BACKUP" "$DEV/initramfs_data_gen.cpio"
+cp "$WORK/logo.orig" "$LOGO_PPM"
 ls -la "$OUT"
 echo "service payload ready: $OUT"

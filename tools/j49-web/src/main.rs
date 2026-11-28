@@ -150,7 +150,7 @@ fn ui_json() -> String {
         "{{\"lang\":{},\"theme\":{},\"splash\":{},\"font\":{},\"langs\":[{}],\"themes\":[{}],\"texts\":{{{}}},\"colors\":{{{}}}}}",
         json_str(&lang),
         json_str(&theme),
-        json_str(kv(UI_FILE).get("splash").map(|s| s.as_str()).filter(|s| SPLASH_STYLES.contains(s)).unwrap_or("name")),
+        json_str(kv(UI_FILE).get("splash").map(|s| s.as_str()).filter(|s| SPLASH_STYLES.contains(s)).unwrap_or("logo")),
         json_str(&font),
         langs.join(","),
         themes.join(","),
@@ -1252,12 +1252,12 @@ mod tests {
             assert!(en.contains_key(format!("web.{key}").as_str()), "no text for {key}");
         }
         let j = ui_json();
-        assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"ff4d17\"") && j.contains("\"id\":\"default\""));
+        assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"ffcc00\"") && j.contains("\"id\":\"default\""));
         assert!(j.contains("\"font\":\"Outfit, Sora, system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif\""), "{j}");
         assert!(j.contains("\"locale.decimal\":\".\"") && j.contains("\"login\":\"Log in\""));
         assert!(check_ui("lang=nl\ntheme=default").is_ok());
         assert!(check_ui("splash=flame").is_ok() && check_ui("splash=castle").is_err());
-        assert!(j.contains("\"splash\":\"name\"") && j.contains("\"id\":\"default\""));
+        assert!(j.contains("\"splash\":\"logo\"") && j.contains("\"id\":\"default\""));
         assert!(check_ui("lang=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());
     }
     #[test]
