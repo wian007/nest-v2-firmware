@@ -58,7 +58,22 @@ async function setLang(code) {
   document.title = T("title");
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = T(e.dataset.t));
   $("flags").setAttribute("aria-label", T("language"));
+  paintDevLang();
   if (mode) paintFiles();
+}
+// The language of the thermostat: chosen here, written with the system in step 7. It is this
+// page's language until another one is chosen. "ask": the thermostat asks at its first start.
+const DEV_LANG_NAMES = { en: "English", nl: "Nederlands" };
+const UI_FILE_J49 = "j49-persist/rootfs/var/lib/j49/ui";
+let devLangChosen = false;
+function paintDevLang() {
+  const sel = $("dev-lang"); if (!sel) return;
+  const cur = devLangChosen ? sel.value : (store.get("j49.lang") || "en");
+  sel.textContent = "";
+  for (const code of Object.keys(LANGS)) { const o = document.createElement("option"); o.value = code; o.textContent = DEV_LANG_NAMES[code] || code; sel.appendChild(o); }
+  const ask = document.createElement("option"); ask.value = "ask"; ask.textContent = T("sys.lang.ask"); sel.appendChild(ask);
+  sel.value = cur;
+  sel.onchange = () => { devLangChosen = true; };
 }
 // ---------- small helpers ----------
 function log(line) { const p = $("log"); p.textContent += line + "\n"; p.scrollTop = p.scrollHeight; }
@@ -393,6 +408,14 @@ async function runSys() {
   if (nvs && svc.parts.find(p => p.name === "scratch")) {
     await svc.putFile("scratch", NVS_J49, Uint8Array.from(atob(nvs), c => c.charCodeAt(0)));
     log("WiFi calibration stored for the new system");
+  }
+  // the language of the thermostat. The file is read at the first start of the new system; with
+  // nothing in it the thermostat asks. (It is in the part of scratch that is copied only when
+  // the system does not have the file yet, so it never undoes a later choice.)
+  if (svc.parts.find(p => p.name === "scratch")) {
+    const lang = $("dev-lang").value;
+    await svc.putFile("scratch", UI_FILE_J49, new TextEncoder().encode(lang in LANGS ? "lang=" + lang + "\n" : "\n"));
+    log("language of the thermostat: " + (lang in LANGS ? lang : "asked at its first start"));
   }
   await svc.show("DONE", 100, 0, T("panel.system"));
   await svc.reboot();
