@@ -45,11 +45,19 @@ The details are in [docs/backplate-heatlink-flow.md](docs/backplate-heatlink-flo
 come later is in the [roadmap](#roadmap).
 
 <p>
+<img src="docs/img/splash.png" width="190" alt="The start screen with the J49 logo">
 <img src="docs/img/home.png" width="190" alt="The dial: target and room temperature">
 <img src="docs/img/menu.png" width="190" alt="Menu">
 <img src="docs/img/status.png" width="190" alt="The status page, in Dutch">
-<img src="docs/img/install.png" width="190" alt="Installer progress">
 </p>
+<p>
+<img src="docs/img/lang.png" width="190" alt="The language question of a first start">
+<img src="docs/img/wifi.png" width="190" alt="WiFi setup: a QR code to join the access point">
+<img src="docs/img/install.png" width="190" alt="The installer at work">
+<img src="docs/img/rescue.png" width="190" alt="No system to start: waiting for the installer">
+</p>
+
+The web page of the thermostat: [a picture](docs/img/web-page.png).
 
 > **Before you use this:** it replaces the firmware of your thermostat and switches real heating.
 > It is a hobby project without warranty and it is not affiliated with Google or Nest. Read the
@@ -186,9 +194,10 @@ Yocto release: blacksail. Layers: openembedded-core, meta-yocto, meta-openembedd
 - **SSH:** `ssh root@<device>`. `journalctl -u bpd` shows what the thermostat does,
   `j49-sleep status` whether and why it is awake.
 
-The screen and the web page speak English or Dutch and have four themes (default, Home Assistant dark and
-light, light); both are chosen under Settings on the device or on the web page, and the names of the
-entities in Home Assistant follow the language. Languages and themes are plain text files in
+The screen and the web page speak English or Dutch. The language is chosen once: on the
+installer page, or on the thermostat at its first start. The names of the entities in Home
+Assistant follow it; their ids are English in every language. There is one theme, the default
+one, and a theme of your own is a text file. Languages and themes are plain text files in
 `tools/lang` and `tools/themes`: see
 [docs/thermostat.md](docs/thermostat.md#languages-locale-and-themes).
 
