@@ -1,7 +1,13 @@
 # Updates over the network (j49-update)
 
-**State (27 November 2026): written and tested on a PC, with the real releases on GitHub and
-stand-ins for the flash tools. Not yet run on a thermostat.**
+**State (28 November 2026): one update was done on a thermostat.** From a build of that evening
+(running from `root0`) to release `v2026.11.28-pre3`, started from the web page of the
+thermostat: downloaded, checked, written into `root1` and read back; the thermostat restarted
+into it as a trial and confirmed it two minutes later ("root1 confirmed as the active system").
+The language, the thermostat settings and the WiFi network were carried over, and MQTT
+connected again. **Not yet tried on a thermostat:** the fall back to the old system when the
+new one does not come up, and an update with a repository of your own. Before that it was
+tested on a PC, with the real releases on GitHub and stand-ins for the flash tools.
 
 The thermostat can take a new root file system over WiFi, without USB and without the ring
 gesture. Nothing happens by itself: looking for a newer version is off unless the owner

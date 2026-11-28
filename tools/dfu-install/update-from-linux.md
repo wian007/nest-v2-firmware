@@ -8,8 +8,8 @@ Done on 2026-11-25/26 for the kernel and for a complete root filesystem.
 - The kernel: this page is still the only way. `boot0` is read by U-Boot, and U-Boot and our
   kernel use different ECC layouts, so `boot0` must be written by U-Boot over USB.
 - The root file system: `j49-update` now does over the network what the section "Root
-  filesystem" below does by hand ([docs/update.md](../../docs/update.md)). It was tested on a
-  PC only, not yet on a thermostat. The steps by hand below were done on a thermostat.
+  filesystem" below does by hand ([docs/update.md](../../docs/update.md)). It was done
+  once on a thermostat (28 November 2026). The steps by hand below were done on a thermostat too.
 - Which slot starts: since 27 November the kernel `uImage-j49-a` starts `nandio` first.
   `nandio` reads a slot record in `env1` when there is one. Without a record the last `root=`
   of the kernel command line decides, as described below.

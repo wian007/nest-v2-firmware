@@ -97,10 +97,12 @@ The installer page installs release `v2026.11.28-pre3`. An install from the inst
 was done on one thermostat on 28 November 2026 with the kernel of this release; the language
 question with its flags, the English entity ids and the WiFi setup page with its QR code were
 tried on that thermostat. Not yet tried on a thermostat: the language chosen on the installer
-page, and an update over the network to this release.
+page.
 
-Tested on a PC only, not on a thermostat: updates over the network
-([docs/update.md](docs/update.md)).
+An update over the network was done on one thermostat on 28 November 2026: from a build
+of that evening to release `v2026.11.28-pre3`, written into the other slot, started as a trial
+and confirmed by itself, with the settings and the WiFi network carried over. The fall back to
+the old system when a new one does not come up was not tried on a thermostat yet. See [docs/update.md](docs/update.md).
 
 Open or not verified:
 
@@ -136,7 +138,7 @@ A list of open work, without dates and without promises.
 | `j49-mqtt` | MQTT and Home Assistant discovery | [thermostat](docs/thermostat.md#home-assistant-j49-mqtt), [cards](docs/home-assistant.md) |
 | `j49-sleep` | Decides when to suspend | [sleep](docs/sleep-j49.md) |
 | `j49-wifi` | Opens a WiFi hotspot for setup when no network is configured, or from Settings on the device | [thermostat](docs/thermostat.md#wifi-setup-hotspot-j49-wifi) |
-| `j49-update` | Installs a new root file system over the network (tested on a PC only) | [updates](docs/update.md) |
+| `j49-update` | Installs a new root file system over the network (done once on a thermostat) | [updates](docs/update.md) |
 | `j49-dfu` | Reboots into the U-Boot download mode | [updating](tools/dfu-install/update-from-linux.md) |
 
 They are small Rust programs without a framework, and they do not call each other. The interface
@@ -174,8 +176,8 @@ Yocto release: blacksail. Layers: openembedded-core, meta-yocto, meta-openembedd
   [tools/dfu-install/README.md](tools/dfu-install/README.md): it is kept for its hardware
   notes and is not the way to install now.
 - **Update over the network:** [docs/update.md](docs/update.md). `j49-update` writes a new root
-  file system into the other slot and starts it as a trial. Tested on a PC only, not yet on a
-  thermostat. The kernel is not part of it.
+  file system into the other slot and starts it as a trial. Done once on a thermostat
+  (28 November 2026); the fall back was not tried there yet. The kernel is not part of it.
 - **Update by hand:** [tools/dfu-install/update-from-linux.md](tools/dfu-install/update-from-linux.md).
   The kernel is written over USB, without the ring gesture. A root file system can be written
   to the other slot over WiFi. When the kernel stays the same, the files that differ can be
