@@ -19,6 +19,9 @@ it controls the heating by itself, and it is reached over the home network.
 > It is fit for experiments, and for a thermostat on a USB supply. Work on this is going on:
 > [what is known](docs/sleep-j49.md).
 
+**Install: <https://wian007.github.io/nest-v2-firmware/>** (the installer page; it makes a backup
+first and can put it back). Guide: [docs/install.md](docs/install.md).
+
 ## Supported hardware
 
 At the moment **only the UK/EU version** of the 2nd-generation thermostat is supported:
@@ -147,8 +150,9 @@ Yocto release: blacksail. Layers: openembedded-core, meta-yocto, meta-openembedd
 
 ## Install and update
 
-- **First install on a stock Nest:** [docs/install.md](docs/install.md). An installer page in the
-  browser (Chrome or Edge, over USB) makes a full backup, writes the boot loader and installs
+- **First install on a stock Nest:** open the **[installer page](https://wian007.github.io/nest-v2-firmware/)**
+  and read the guide, [docs/install.md](docs/install.md), next to it. The page runs in the
+  browser (Chrome or Edge on a computer, Chrome on Android, over USB): it makes a full backup, writes the boot loader and installs
   the system; it can also put the backup back. The first, command-line route is in
   [tools/dfu-install/README.md](tools/dfu-install/README.md): it is kept for its hardware
   notes and is not the way to install now.
