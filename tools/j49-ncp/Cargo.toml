@@ -3,7 +3,7 @@ name = "j49-ncp"
 version = "0.1.0"
 edition = "2021"
 description = "Read-only access to the EM357 radio through Nest's SPI bootloader (version, CRC, flash dump)"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 

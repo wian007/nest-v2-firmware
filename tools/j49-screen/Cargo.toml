@@ -3,7 +3,7 @@ name = "j49-screen"
 version = "0.1.0"
 edition = "2021"
 description = "Thermostat screen for the Nest J49 round panel: a dial, a menu, the web login question"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 libc = "0.2"

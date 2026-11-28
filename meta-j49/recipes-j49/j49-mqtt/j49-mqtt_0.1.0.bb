@@ -3,8 +3,8 @@ DESCRIPTION = "Publishes the thermostat state (files of bpd and /var/lib/j49) to
 broker and applies commands from it; announces itself to Home Assistant. No crate \
 dependencies. Source lives in tools/j49-mqtt in this repository; see docs/thermostat.md."
 HOMEPAGE = "https://github.com/wian007/nest-v2-firmware"
-LICENSE = "MIT"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+LICENSE = "GPL-3.0-only"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
 inherit cargo systemd
 

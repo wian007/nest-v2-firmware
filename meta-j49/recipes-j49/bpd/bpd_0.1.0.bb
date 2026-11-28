@@ -4,8 +4,8 @@ DESCRIPTION = "Feeds the backplate STM32's head-unit watchdog with the type-0xa1
 the head unit ~29 min after boot. Also a sniffer/sender for the backplate protocol. \
 Source lives in tools/bpd in this repository."
 HOMEPAGE = "https://github.com/wian007/nest-v2-firmware"
-LICENSE = "MIT"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+LICENSE = "GPL-3.0-only"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
 inherit cargo systemd
 

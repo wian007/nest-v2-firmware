@@ -41,7 +41,7 @@ a test report from your own thermostat.
 
 ## Licence of contributions
 
-By contributing you agree that your contribution is under the [MIT licence](LICENSE) of the
+By contributing you agree that your contribution is under the [GPL-3.0-only licence](LICENSE) of the
 project, or, for a patch to the Linux kernel or U-Boot, under the licence of that project.
 
 People and projects this one builds on are in [CREDITS.md](CREDITS.md).

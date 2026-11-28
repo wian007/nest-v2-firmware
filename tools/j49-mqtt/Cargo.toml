@@ -3,7 +3,7 @@ name = "j49-mqtt"
 version = "0.1.0"
 edition = "2021"
 description = "MQTT bridge for the J49 thermostat with Home Assistant discovery"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 

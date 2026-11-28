@@ -1,5 +1,5 @@
 SUMMARY = "Minimal modern image for the Nest J49 (bring-up)"
-LICENSE = "MIT"
+LICENSE = "GPL-3.0-only"
 
 require recipes-core/images/core-image-minimal.bb
 

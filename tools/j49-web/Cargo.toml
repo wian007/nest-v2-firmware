@@ -3,7 +3,7 @@ name = "j49-web"
 version = "0.1.0"
 edition = "2021"
 description = "Web page for the J49 thermostat: temperature, away, schedule and broker settings, login confirmed on the device"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 

@@ -562,15 +562,14 @@ fn states() -> Vec<(&'static str, String)> {
     // message still gets out), and what woke the device last
     let sl = kv("/run/j49-sleep.state");
     if let Some(st) = sl.get("state") {
-        v.push(("sleep/state", if st == "asleep" { "slaapt" } else { "wakker" }.to_string()));
+        // in the chosen language (texts mqtt.v.*), like the names of the entities
+        v.push(("sleep/state", tm(if st == "asleep" { "v.asleep" } else { "v.awake" })));
         let why = match sl.get("last_wake").map(|s| s.as_str()).unwrap_or("") {
-            "backplate" => "backplate",
-            "wifi" => "wifi of ring",
-            "timer" => "timer",
-            "" => "",
-            _ => "onbekend",
+            "" => String::new(),
+            k @ ("backplate" | "timer" | "mqtt" | "web" | "ssh" | "ring" | "wifi") => tm(&format!("v.wake.{k}")),
+            _ => tm("v.wake.unknown"),
         };
-        v.push(("sleep/last_wake", why.to_string()));
+        v.push(("sleep/last_wake", why));
         v.push(("sleep/last_slept", sl.get("last_slept").cloned().unwrap_or_else(|| "0".into())));
     }
     // the tune played last: a name from the list, or a melody of the user's own
@@ -609,6 +608,8 @@ fn states() -> Vec<(&'static str, String)> {
 /// A command arrived on `<prefix>/<what>/set`.
 fn command(what: &str, payload: &str) {
     let payload = payload.trim();
+    // j49-sleep reads this to tell a wake by the broker from one by the web page or SSH
+    let _ = std::fs::write(p("/run/j49-mqtt.rx"), format!("t={}\n", unix_now()));
     match what {
         "climate/mode" if payload == "heat" || payload == "off" => set_key("/var/lib/j49/thermostat", "mode", payload),
         "climate/setpoint" => {

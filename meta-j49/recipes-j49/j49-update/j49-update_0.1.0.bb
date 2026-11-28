@@ -4,8 +4,8 @@ nandio for a trial start of it and confirms it when it is up; else the old syste
 Nothing by itself: checking for a version is off unless switched on, installing is always an \
 order. No crate dependencies. Source: tools/j49-update; see docs/update.md."
 HOMEPAGE = "https://github.com/wian007/nest-v2-firmware"
-LICENSE = "MIT"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+LICENSE = "GPL-3.0-only"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
 inherit cargo systemd
 

@@ -228,7 +228,7 @@ project; the full list is in [CREDITS.md](CREDITS.md). How to contribute:
 
 ## Licence
 
-Our own code and documentation: [MIT](LICENSE). Patches for the Linux kernel and U-Boot follow the
+Our own code and documentation: [GPL-3.0-only](LICENSE). Patches for the Linux kernel and U-Boot follow the
 licences of those projects (GPL-2.0). See the [disclaimer](DISCLAIMER.md).
 
 ## Good to know

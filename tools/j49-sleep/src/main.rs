@@ -15,6 +15,8 @@
 //
 // Settings in /var/lib/j49/sleep (key=value): enabled=on|off, idle=<s awake after a wake, 20>,
 // max=<longest sleep in s, 1500>, max_heat=<longest sleep while the mode is "heat", 300>,
+// wifi_elp=off|on (off: keep the WiFi chip out of its deepest sleep state, see wifi_no_elp),
+// wake=mqtt,web,ssh (what may wake the head unit over WiFi; any of the three, or none),
 // motion=near|on|off: what movement wakes the head unit.
 // near (the default): only somebody close to the thermostat (the near sensor). on: also movement
 // anywhere in the room (the far sensor), which on a wall in a living room is most of the evening.
@@ -63,6 +65,7 @@ struct Cfg {
     idle: u64,
     max: u64,
     max_heat: u64, // longest sleep while the mode is "heat"
+    wifi_elp: bool, // let the WiFi chip use its deepest sleep state in suspend
     motion: bool,     // any movement sensor wakes
     motion_far: bool, // also the far one (the whole room)
 }
@@ -73,6 +76,7 @@ fn read_cfg() -> Cfg {
         idle: num(&m, "idle").unwrap_or(20).clamp(10, 600),
         max: num(&m, "max").unwrap_or(1500).clamp(30, 1500),
         max_heat: num(&m, "max_heat").unwrap_or(MAX_SLEEP_HEATING).clamp(60, 1500),
+        wifi_elp: m.get("wifi_elp").map(|v| v == "on").unwrap_or(false),
         motion: m.get("motion").map(|v| v != "off").unwrap_or(true),
         motion_far: m.get("motion").map(|v| v == "on").unwrap_or(false),
     }
@@ -210,7 +214,17 @@ fn set_wowlan() -> bool {
     let m = kv("/var/lib/j49/mqtt.conf");
     let host = m.get("host").cloned().unwrap_or_default();
     let port = num(&m, "port").unwrap_or(1883) as u16;
-    let pats = wow_patterns(&ip, (!host.is_empty()).then_some((host.as_str(), port)));
+    let mut pats = wow_patterns(&ip, (!host.is_empty()).then_some((host.as_str(), port)));
+    // the owner chooses what may wake the head unit over WiFi: wake=mqtt,web,ssh
+    let want = kv("/var/lib/j49/sleep").get("wake").cloned().unwrap_or_else(|| "mqtt,web,ssh".into());
+    pats.retain(|(name, _)| want.split(',').any(|w| w.trim() == *name));
+    if pats.is_empty() {
+        // nothing may wake it, but the chip must stay on the network: a pattern nothing matches
+        // (a TCP packet for us to port 0)
+        if let Some(me) = hexip(&ip) {
+            pats.push(("none", format!("-:-:-:-:-:-:-:-:-:-:-:-:08:00:45:-:-:-:-:-:-:-:-:06:-:-:-:-:-:-:{me}:-:-:00:00")));
+        }
+    }
     // the driver is bound twice at boot, so the phy is not always phy0
     let phy = Command::new("iw").arg("phy").output().ok().and_then(|o| {
         String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.strip_prefix("Wiphy ").map(|s| s.trim().to_string()))
@@ -250,7 +264,28 @@ fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: 
 }
 
 /// One sleep. Returns (seconds asleep, what woke us), or None when it was called off.
+/// Keep the WiFi chip out of its deepest sleep state (ELP) while the head unit is suspended.
+/// With ELP the chip did not answer the driver's wake-up at nearly every resume ("ELP wakeup
+/// timeout"), and the driver then restarted it and joined the network again; kept in its
+/// lighter power-save state it came back clean (5 of 5 on 28 November 2026, also when a packet
+/// woke the head unit). The driver's debugfs has the switch: 1 = power save without ELP,
+/// 2 = with. `wifi_elp=on` in the settings leaves ELP on.
+fn wifi_no_elp(c: &Cfg) {
+    if c.wifi_elp {
+        return;
+    }
+    if let Ok(dir) = std::fs::read_dir("/sys/kernel/debug/ieee80211") {
+        for e in dir.flatten() {
+            let f = e.path().join("wlcore/sleep_auth");
+            if std::fs::read_to_string(&f).map(|v| v.trim() != "1").unwrap_or(false) {
+                let _ = std::fs::write(&f, "1");
+            }
+        }
+    }
+}
+
 fn sleep_once(c: &Cfg, secs: u64) -> Option<(u64, String)> {
+    wifi_no_elp(c);
     let wow = set_wowlan();
     let _ = std::fs::write(TTY_WAKE, "enabled");
     let backplate = backplate_present();
@@ -289,6 +324,27 @@ fn sleep_once(c: &Cfg, secs: u64) -> Option<(u64, String)> {
     let slept = unix_now().saturating_sub(before);
     let mut reason = wake_reason();
     let mut detail = String::new();
+    // A wake over WiFi: by the broker, the web page or SSH? The chip does not say which pattern
+    // it was; what happens in the first seconds does. The ring sits on the same interrupt line.
+    if reason == "wifi" {
+        let t0 = unix_now();
+        for _ in 0..8 {
+            let fresh = |path: &str| num(&kv(path), "t").map(|t| t + 1 >= t0).unwrap_or(false);
+            if ssh_sessions() > 0 {
+                reason = "ssh".into();
+            } else if age("/run/j49-web/last").map(|a| a < 6).unwrap_or(false) {
+                reason = "web".into();
+            } else if fresh("/run/j49-mqtt.rx") {
+                reason = "mqtt".into();
+            } else if kv("/run/j49-screen.state").get("asleep").map(|v| v != "1").unwrap_or(false) {
+                reason = "ring".into();
+            }
+            if reason != "wifi" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
     // the backplate's call when the time we asked for is over is its timer, not an event
     if reason == "backplate" && slept + 3 >= secs {
         reason = "timer".into();

@@ -20,6 +20,13 @@
 >   sleep and boots it at the resume without an error, but the new association then ran into
 >   "authentication timed out" for many rounds (seconds to minutes). The same timeouts are in the
 >   log after every start of the firmware (boot, and for 8 minutes after a kexec).
+> - **Found on 28 November: the chip's deepest sleep state (ELP) is what goes wrong.** Five
+>   suspends by hand with the chip kept in power save without ELP (`sleep_auth` 1 in the
+>   driver's debugfs): no timeout, no restart of the chip, the association stayed, and packets
+>   woke the head unit four times. The same run with ELP (`sleep_auth` 2): a timeout and a
+>   firmware reboot at the first resume, and the board hung in the next suspend. `j49-sleep` now
+>   sets `sleep_auth` 1 before every sleep (`wifi_elp=on` leaves ELP). What the chip uses more
+>   in that state is not measured yet. Why ELP fails on this board is not known.
 > - Stock uses another firmware for the chip (`wl127x-fw-4-*.bin`, "FRev 4.0.0.0.4"), with the
 >   TCP keep-alive in the chip; mainline has `wl127x-fw-5-sr.bin` (6.3.10.0.142).
 > The rest of this document is the record of how it was built and what was measured.
@@ -145,6 +152,10 @@ the saving, since PER and CORE still do not reach retention.
 the switch "Sleep" on the web page (it warns before it switches sleeping off), or the MQTT
 switch "Sleep allowed"
 (`/var/lib/j49/sleep`: `enabled=`, `idle=` 20 s, `max=` 1500 s, `max_heat=` 300 s, `motion=` near).
+`wake=mqtt,web,ssh` says what may wake the head unit over WiFi (any of the three; an empty value
+means nothing, the chip stays on the network all the same). After a wake over WiFi `j49-sleep`
+looks for a few seconds at what came in and names the cause `mqtt`, `web`, `ssh` or `ring` (the
+ring sensor shares the interrupt line); `wifi` when it could not tell.
 `motion=near` (the default since 27 November 2026) wakes the head unit only for the near
 movement sensor, `on` also for the far one (the whole room), `off` for neither. With `on`, a
 thermostat in a living room was woken every few seconds to a minute for as long as somebody was

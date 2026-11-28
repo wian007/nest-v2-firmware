@@ -3,7 +3,7 @@ name = "bpd"
 version = "0.1.0"
 edition = "2021"
 description = "Nest J49 backplate (STM32 AMBER_BP) UART link: keepalive daemon, sniffer, frame sender"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 libc = "0.2"

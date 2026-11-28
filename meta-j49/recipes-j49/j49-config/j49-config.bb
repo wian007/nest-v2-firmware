@@ -1,8 +1,8 @@
 SUMMARY = "Nest J49 system configuration: WiFi station via systemd-networkd + wpa_supplicant, watchdog"
 DESCRIPTION = "Config-only package. The network secrets (wpa_supplicant-wlan0.conf, SSH keys, the \
 device NVS) are NOT part of the image; they are provisioned onto the device separately."
-LICENSE = "MIT"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+LICENSE = "GPL-3.0-only"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-3.0-only;md5=c79ff39f19dfec6d293b95dea7b07891"
 
 SRC_URI = "file://80-wlan0.network \
            file://10-j49-watchdog.conf \

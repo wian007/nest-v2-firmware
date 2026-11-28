@@ -3,7 +3,7 @@ name = "j49-sleep"
 version = "0.1.0"
 edition = "2021"
 description = "Decides when the J49 head unit may suspend: backplate quiet, wake-on-WLAN, suspend, wake reason"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 

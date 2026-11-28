@@ -398,6 +398,8 @@ fn check_device(body: &str) -> Result<Vec<(&'static str, &'static str, String)>,
                 v.parse::<f32>().ok().filter(|t| (-10.0..=10.0).contains(t)).map(|t| format!("{:.1}", (t * 10.0).round() / 10.0)),
             ),
             "sleep" => ("/var/lib/j49/sleep", "enabled", (v == "on" || v == "off").then(|| v.clone())),
+            // what may wake the head unit over WiFi: a list out of mqtt, web, ssh (may be empty)
+            "wake" => ("/var/lib/j49/sleep", "wake", v.split(',').map(|w| w.trim()).filter(|w| !w.is_empty()).all(|w| matches!(w, "mqtt" | "web" | "ssh")).then(|| v.split(',').map(|w| w.trim()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(","))),
             "min_off" => ("/var/lib/j49/thermostat", "min_off", int(0, 600)),
             "min_on" => ("/var/lib/j49/thermostat", "min_on", int(0, 600)),
             "update_check" => ("/var/lib/j49/update", "check", (v == "on" || v == "off").then(|| v.clone())),
@@ -661,7 +663,7 @@ fn device_json() -> String {
     let nets: Vec<String> =
         wifi_saved().iter().map(|n| format!("{{\"ssid\":{},\"current\":{}}}", json_str(n), *n == wssid)).collect();
     format!(
-        "{{\"brightness\":{},\"volume\":{},\"ringrev\":{},\"cards\":6,\"caps\":{},\"font\":{},\"sleep\":{},\"sleep_state\":{},\"sleep_why\":{},\"sleeps\":{},\"last_slept\":{},\"last_wake\":{},\"upd_check\":{},\"upd_pre\":{},\"upd_latest\":{},\"upd_newer\":{},\"upd_busy\":{},\"upd_error\":{},\"upd_version\":{},\"upd_from\":{},\"upd_std\":{},\"upd_repos\":[{}],\"upd_versions\":[{}],\"offset\":{},\"min_off\":{},\"min_on\":{},\"commit\":{},\"dirty\":{},\"commit_date\":{},\
+        "{{\"brightness\":{},\"volume\":{},\"ringrev\":{},\"cards\":6,\"caps\":{},\"font\":{},\"sleep\":{},\"wake\":{},\"sleep_state\":{},\"sleep_why\":{},\"sleeps\":{},\"last_slept\":{},\"last_wake\":{},\"upd\":{},\"upd_check\":{},\"upd_pre\":{},\"upd_latest\":{},\"upd_newer\":{},\"upd_busy\":{},\"upd_error\":{},\"upd_version\":{},\"upd_from\":{},\"upd_std\":{},\"upd_repos\":[{}],\"upd_versions\":[{}],\"offset\":{},\"min_off\":{},\"min_on\":{},\"commit\":{},\"dirty\":{},\"commit_date\":{},\
 \"built\":{},\"kernel\":{},\"uptime\":{uptime},\"ip\":{},\"mac\":{},\"wifi_state\":{},\"wifi_ssid\":{},\"networks\":[{}]}}",
         g(&sc, "brightness", "100"),
         g(&sc, "volume", "5"),
@@ -669,11 +671,13 @@ fn device_json() -> String {
         json_str(std::fs::read_to_string(p("/run/j49-screen.caps")).unwrap_or_default().trim()),
         g(&sc, "font", "1"),
         g(&kv("/var/lib/j49/sleep"), "enabled", "on"),
+        g(&kv("/var/lib/j49/sleep"), "wake", "mqtt,web,ssh"),
         g(&kv("/run/j49-sleep.state"), "state", "stopped"),
         g(&kv("/run/j49-sleep.state"), "why", ""),
         g(&kv("/run/j49-sleep.state"), "sleeps", "0"),
         g(&kv("/run/j49-sleep.state"), "last_slept", "0"),
         g(&kv("/run/j49-sleep.state"), "last_wake", ""),
+        std::path::Path::new(&p("/usr/bin/j49-update")).exists(), // an older system has no updater: the page hides the block
         g(&kv("/var/lib/j49/update"), "check", "off"),
         g(&kv("/var/lib/j49/update"), "prerelease", "off"),
         g(&kv("/run/j49-update.state"), "latest", ""),
@@ -1204,6 +1208,9 @@ mod tests {
         assert!(check_device("font=5").is_err());
         assert!(check_device("min_off=30\nmin_on=0").is_ok());
         assert!(check_device("min_off=601").is_err());
+        assert_eq!(check_device("wake=mqtt, ssh").unwrap()[0].2, "mqtt,ssh");
+        assert_eq!(check_device("wake=").unwrap()[0].2, "");
+        assert!(check_device("wake=mqtt,telnet").is_err());
     }
     #[test]
     fn wifi_file() {

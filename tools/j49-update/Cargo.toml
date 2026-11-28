@@ -3,7 +3,7 @@ name = "j49-update"
 version = "0.1.0"
 edition = "2021"
 description = "Update of the J49 root file system over the network: writes the other slot, asks for a trial start, confirms"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 

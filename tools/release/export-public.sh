@@ -14,7 +14,6 @@ mkdir -p "$OUT"
 # Paths that are not exported.
 EXCLUDE=(
     tools/night-check.sh             # checks one home network
-    tools/j49-ui                     # desktop emulator: its own repository
     kas/nest-j49-robot.yml           # the private image with the robot screen
 )
 args=()

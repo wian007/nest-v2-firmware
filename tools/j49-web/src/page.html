@@ -151,6 +151,7 @@ button.danger{border-color:var(--red);color:var(--red)}
     <div class="step"><button data-min="min_on,-10" aria-label="shorter" data-ta="aria.shorter">−</button><span class="mono" id="d-mon"></span><button data-min="min_on,10" aria-label="longer" data-ta="aria.longer">+</button></div></div>
   <div class="row"><div class="what"><span data-t="sleep">Sleep</span><small id="d-sleep-n"></small></div>
     <div class="seg"><button id="sl-off" data-t="off">Off</button><button id="sl-on" data-t="on">On</button></div></div>
+  <div id="upd-block" hidden>
   <h3 data-t="upd">Updates over the network</h3>
   <p style="margin:0 0 8px" id="u-now"></p>
   <div class="row"><div class="what"><span data-t="upd.auto">Look for a new version every day</span><small id="d-upd-n"></small></div>
@@ -166,6 +167,9 @@ button.danger{border-color:var(--red);color:var(--red)}
   <div class="row"><input id="u-url" placeholder="https://host/owner/repository" style="flex:1;min-width:0" aria-label="repository" data-ta="upd.repo.url">
     <input id="u-token" placeholder="token" style="width:90px" aria-label="token" data-ta="upd.repo.token">
     <button id="u-add" style="width:auto;padding:0 12px" data-t="add">Add</button></div>
+  </div>
+  <div class="row"><div class="what"><span data-t="wake">Wake up over WiFi for</span><small data-t="wake.help">What may wake the sleeping thermostat. The ring and the backplate always do.</small></div>
+    <div class="seg"><button id="wk-mqtt" data-t="wake.mqtt">MQTT</button><button id="wk-web" data-t="wake.web">Web page</button><button id="wk-ssh" data-t="wake.ssh">SSH</button></div></div>
   <div class="row" id="ring-row" hidden><div class="what"><span data-t="ringrev">Ring counts per menu turn</span><small id="d-ring-n"></small></div>
     <div class="step"><input id="d-ring" inputmode="numeric" style="width:90px" aria-label="ring counts" data-ta="aria.ringrev"><button id="d-ring-save" style="width:auto;font-size:inherit;padding:0 12px" data-t="set">Set</button></div></div>
 
@@ -403,6 +407,12 @@ document.querySelectorAll("[data-min]").forEach(b => b.onclick = () => {
 });
 $("sl-off").onclick = () => { if (confirm(T("sleep.warn"))) dev("sleep=off"); };
 $("sl-on").onclick = () => dev("sleep=on");
+for (const k of ["mqtt", "web", "ssh"]) $("wk-" + k).onclick = () => {
+  const now = new Set(((st.device || {}).wake || "").split(",").filter(Boolean));
+  if (now.has(k)) now.delete(k); else now.add(k);
+  if (k === "web" && !now.has("web") && !confirm(T("wake.web.ask"))) return;
+  dev("wake=" + ["mqtt", "web", "ssh"].filter(x => now.has(x)).join(","));
+};
 $("k-valve").onclick = () => dev("min_off=10\nmin_on=0");
 $("k-boiler").onclick = () => dev("min_off=180\nmin_on=60");
 ["w-ssid", "w-pass"].forEach(id => $(id).oninput = () => wifiDirty = true);
@@ -447,6 +457,7 @@ function paintDevice() {
   // only a screen with a carousel uses the ring counts per turn
   $("ring-row").hidden = !(d.caps || "").split(" ").includes("carousel");
   // updates
+  $("upd-block").hidden = !d.upd;
   $("u-now").textContent = T("upd.now") + ": " + (d.upd_version || T("upd.norelease")) + (d.upd_from ? " (" + d.upd_from.replace("https://", "") + ")" : "") + " · " + (d.commit || "").slice(0, 8) + " · " + (d.commit_date || "");
   $("up-off").classList.toggle("on", d.upd_check !== "on"); $("up-on").classList.toggle("on", d.upd_check === "on");
   $("upp-off").classList.toggle("on", d.upd_pre !== "on"); $("upp-on").classList.toggle("on", d.upd_pre === "on");
@@ -474,6 +485,7 @@ function paintDevice() {
     if (r.own) { const b = el("button", T("remove")); b.style.cssText = "width:auto;padding:0 12px"; b.onclick = () => updRepo("remove", r.url); row.append(b); }
     ur.append(row);
   }
+  for (const k of ["mqtt", "web", "ssh"]) $("wk-" + k).classList.toggle("on", (d.wake || "").split(",").includes(k));
   const son = d.sleep === "on";
   $("sl-off").classList.toggle("on", !son); $("sl-on").classList.toggle("on", son);
   const why = {disabled: "", "screen-on": T("why.screen"), heat: T("why.heat"), ssh: T("why.ssh"), web: T("why.web"), login: T("why.login"), boot: T("why.boot"), "just-woke": T("why.just_woke"), bpd: T("why.bpd"), mqtt: T("why.mqtt"), wifi: T("why.wifi")}[d.sleep_why] || d.sleep_why;
