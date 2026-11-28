@@ -102,7 +102,7 @@ page.
 An update over the network was done on one thermostat on 28 November 2026: from a build
 of that evening to release `v2026.11.28-pre3`, written into the other slot, started as a trial
 and confirmed by itself, with the settings and the WiFi network carried over. The fall back to
-the old system when a new one does not come up was not tried on a thermostat yet. See [docs/update.md](docs/update.md).
+the old system was tried too: a trial that did not confirm itself was left at the next restart. See [docs/update.md](docs/update.md).
 
 Open or not verified:
 
@@ -177,7 +177,7 @@ Yocto release: blacksail. Layers: openembedded-core, meta-yocto, meta-openembedd
   notes and is not the way to install now.
 - **Update over the network:** [docs/update.md](docs/update.md). `j49-update` writes a new root
   file system into the other slot and starts it as a trial. Done once on a thermostat
-  (28 November 2026); the fall back was not tried there yet. The kernel is not part of it.
+  (28 November 2026), and so was the fall back to the old system. The kernel is not part of it.
 - **Update by hand:** [tools/dfu-install/update-from-linux.md](tools/dfu-install/update-from-linux.md).
   The kernel is written over USB, without the ring gesture. A root file system can be written
   to the other slot over WiFi. When the kernel stays the same, the files that differ can be

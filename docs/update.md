@@ -5,8 +5,13 @@
 thermostat: downloaded, checked, written into `root1` and read back; the thermostat restarted
 into it as a trial and confirmed it two minutes later ("root1 confirmed as the active system").
 The language, the thermostat settings and the WiFi network were carried over, and MQTT
-connected again. **Not yet tried on a thermostat:** the fall back to the old system when the
-new one does not come up, and an update with a repository of your own. Before that it was
+connected again. **The fall back was tried there too:** a trial of the other slot was asked for and that system
+was kept from confirming itself; it came up as the trial, and at the next restart the
+thermostat started the confirmed system again and the record was clean. **Not yet tried on a
+thermostat:** a new system that does not start at all (tested on a PC), an update with a
+repository of your own, and the watchdog as the cause of the restart. **Known limit:** a new
+system confirms itself two minutes after its start whenever it gets that far; it does not look
+whether WiFi and the services work. Before that it was
 tested on a PC, with the real releases on GitHub and stand-ins for the flash tools.
 
 The thermostat can take a new root file system over WiFi, without USB and without the ring
