@@ -5,15 +5,20 @@ that runs a current Linux and our own thermostat software instead of the stock f
 it controls the heating by itself, and it is reached over the home network.
 
 > [!CAUTION]
-> ## Not ready for production: on a backplate the battery runs empty
+> ## Not ready for production: the battery on a backplate is not proven yet
 >
-> **Do not put this on the thermostat that heats your house.** State on 28 November 2026:
+> **Do not put this on the thermostat that heats your house yet.** State on 28 November 2026:
 >
-> - **The battery runs empty within about a night** when the thermostat sits on its backplate.
->   The backplate supplies less than the head unit uses, and our sleep does not make up for it.
->   When the battery is empty the thermostat goes off, and the heating with it.
-> - **Sleeping is not reliable.** After some wake-ups the thermostat loses WiFi and stays
->   unreachable until it restarts.
+> - **With the releases of 27 November the battery ran empty within about a night** on a
+>   backplate, and the thermostat lost WiFi after some wake-ups until it restarted. When the
+>   battery is empty the thermostat goes off, and the heating with it.
+> - **Release `v2026.11.28-pre2` has a fix for the cause found so far** (the WiFi chip is kept
+>   out of its deepest sleep state while the head unit sleeps). Measured on one thermostat on
+>   a real backplate, heating a house: the battery stayed level between 3.85 and 3.92 V for
+>   twelve hours, and in the last seven hours it woke 73 times without a WiFi error or a
+>   restart.
+> - **That is one thermostat and one day.** A night, a week and a second thermostat are not
+>   measured. Why the chip fails in its deepest sleep state is not known either.
 > - The stock firmware has neither problem. A backup made with the installer brings it back.
 >
 > It is fit for experiments, and for a thermostat on a USB supply. Work on this is going on:

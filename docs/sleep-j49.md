@@ -1,7 +1,14 @@
 # Sleep on our own system: what works (J49, kernel 6.6.64)
 
-> **State on 28 November 2026: sleeping does not work well enough, and on a backplate the
-> battery runs empty within about a night.** Known so far:
+> **State on 28 November 2026 (evening): with the WiFi chip kept out of ELP (the last point
+> below) one thermostat on a real backplate kept its battery level for a day; a night is not
+> measured yet.** Before that fix the battery ran empty within about a night.
+> - Measured on 28 November on the thermostat that heats a house, with `j49-sleep` keeping the
+>   chip out of ELP since 15:39: battery between 3.85 and 3.92 V from 10:00 to 22:20; from
+>   15:00 to 22:20 73 resumes, no "ELP wakeup timeout", no restart of the chip, no stuck I2C
+>   bus, no restart of the board. The sleeps were up to 8 minutes long.
+>
+> Known so far:
 > - After some resumes the I2C bus of the power chip (TWL4030) is stuck ("timeout waiting for
 >   bus ready"). Every later resume then fails for the regulators and the WiFi card; the
 >   thermostat is unreachable until it restarts. `j49-sleep` restarts the board when it sees
