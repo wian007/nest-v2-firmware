@@ -163,7 +163,7 @@ fn check_ui(body: &str) -> Result<Vec<(&'static str, String)>, String> {
     let mut out = Vec::new();
     for (k, v) in kv_text(body) {
         let ok = match k.as_str() {
-            "lang" => find_file("lang", &v, "txt", &BUILTIN_LANGS).is_some(),
+            // not "lang": the language is chosen on the installer page, not on the thermostat
             "theme" => find_file("themes", &v, "theme", &BUILTIN_THEMES).is_some(),
             "splash" => SPLASH_STYLES.contains(&v.as_str()),
             _ => return Err(format!("{}: {k}", tw("err.unknown_setting"))),
@@ -171,7 +171,7 @@ fn check_ui(body: &str) -> Result<Vec<(&'static str, String)>, String> {
         if !ok {
             return Err(format!("{} {k}", tw("err.bad_value")));
         }
-        out.push((["lang", "theme", "splash"].into_iter().find(|n| *n == k).unwrap_or("lang"), v));
+        out.push((["theme", "splash"].into_iter().find(|n| *n == k).unwrap_or("theme"), v));
     }
     if out.is_empty() {
         return Err(tw("err.nothing").into());
@@ -1352,10 +1352,10 @@ mod tests {
         assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"ffcc00\"") && j.contains("\"id\":\"default\""));
         assert!(j.contains("\"font\":\"Outfit, Sora, system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif\""), "{j}");
         assert!(j.contains("\"locale.decimal\":\".\"") && j.contains("\"login\":\"Log in\""));
-        assert!(check_ui("lang=nl\ntheme=default").is_ok());
+        assert!(check_ui("theme=default").is_ok() && check_ui("lang=nl").is_err());
         assert!(check_ui("splash=flame").is_ok() && check_ui("splash=castle").is_err());
         assert!(j.contains("\"splash\":\"logo\"") && j.contains("\"id\":\"default\""));
-        assert!(check_ui("lang=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());
+        assert!(check_ui("theme=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());
     }
     #[test]
     fn json_escape() {

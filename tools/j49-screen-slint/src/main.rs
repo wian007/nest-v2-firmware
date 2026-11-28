@@ -169,6 +169,18 @@ impl Ui {
     }
 }
 
+/// The flag of a language for the language question (tools/logo/flags: width, height, RGBA).
+/// An empty image for a language that has none.
+fn flag(code: &str) -> slint::Image {
+    let d: &[u8] = match code {
+        "en" => include_bytes!("flag-en.rgba"),
+        "nl" => include_bytes!("flag-nl.rgba"),
+        _ => return slint::Image::default(),
+    };
+    let (w, h) = (u16::from_le_bytes([d[0], d[1]]) as u32, u16::from_le_bytes([d[2], d[3]]) as u32);
+    slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&d[4..], w, h))
+}
+
 /// The QR code that lets a phone join the setup access point (it has no password): dark on
 /// white, four pixels to a module, with the light border a reader needs. Made once per name.
 fn wifi_qr(ssid: &str) -> slint::Image {
@@ -236,6 +248,20 @@ impl Skin for SlintSkin {
                 P_MENU => ui.list(menu_page()),
                 P_STATUS => ui.list(status_page()),
                 P_SETTINGS => ui.list(settings_page()),
+                P_LANG => {
+                    let row = ROW.load(std::sync::atomic::Ordering::Relaxed) as usize;
+                    let items: Vec<LangItem> = languages()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (code, name))| LangItem { flag: flag(&code), code: code.to_uppercase().into(), name: name.into(), selected: i == row })
+                        .collect();
+                    ui.screen.set_lang(LangInfo {
+                        title: t("screen.language").into(),
+                        hint: t("screen.turn_move_click_choose").into(),
+                        items: std::rc::Rc::new(slint::VecModel::from(items)).into(),
+                    });
+                    ui.screen.set_page(5);
+                }
                 P_SPLASH => ui.splash(lit),
                 P_CONFIRM => {
                     let d = confirm_data()?;

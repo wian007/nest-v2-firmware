@@ -22,6 +22,8 @@ SRC_URI = "file://j49-screen/Cargo.toml \
            file://j49-screen-slint/build.rs \
            file://j49-screen-slint/src/main.rs \
            file://j49-screen-slint/src/logo.bin \
+           file://j49-screen-slint/src/flag-en.rgba \
+           file://j49-screen-slint/src/flag-nl.rgba \
            file://j49-screen-slint/ui/screen.slint \
            file://j49-screen-slint/ui/theme.slint \
            file://j49-screen-slint/ui/dial.slint \
@@ -29,6 +31,7 @@ SRC_URI = "file://j49-screen/Cargo.toml \
            file://j49-screen-slint/ui/confirm.slint \
            file://j49-screen-slint/ui/wifi.slint \
            file://j49-screen-slint/ui/splash.slint \
+           file://j49-screen-slint/ui/lang.slint \
            file://lang/en.txt \
            file://lang/nl.txt \
            file://themes/default.theme \

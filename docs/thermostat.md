@@ -114,7 +114,7 @@ A dial like the thermostat card of Home Assistant, on the round panel.
   movement, light, battery, uptime, free memory and flash, system slot (`ROOT0` or `ROOT1`),
   version, kernel.
 - **Settings:** brightness, volume, WiFi on/off, WiFi hotspot on/off (see `j49-wifi` below),
-  language (English or Dutch), theme, restart (asks first), back.
+  theme, restart (asks first), back. The language is not here: see below.
 - **Web login:** when a browser asks to log in, the code and the choices REFUSE / ALLOW take over
   the screen (see the web page below).
 - **Installer:** `--screen install` shows the phase and progress from `/run/install.state`.
@@ -135,7 +135,7 @@ Both can be changed under Settings on the device.
 - **Languages:** one file per language with every text, `tools/lang/<code>.txt` (`key=text`
   lines), installed in `/usr/share/j49/lang`. English and Dutch are there. To add one, copy
   `en.txt`, translate the texts and put it in `/var/lib/j49/lang/` on the device (or in
-  `tools/lang/` for everybody); it then shows up under Settings. A text that a language lacks is
+  `tools/lang/` for everybody). A text that a language lacks is
   shown in English. The same file says how the language writes things (`locale.*`): the decimal
   sign, a 24 or 12 hour clock, Celsius or Fahrenheit for what is shown (the control itself always
   works in Celsius), the names of days and months.
@@ -150,14 +150,23 @@ Both can be changed under Settings on the device.
   cut a font down, and how to try it on a PC. `web_font=` is the font of the web page, a CSS
   font-family list (fonts the browser has; nothing is downloaded).
 
-The web page uses the same files: its texts are the `web.*` keys, its colours come from the
-chosen theme, and it has a language and a theme list under "Device". `GET /api/ui` gives the
-page the texts, the colours and what there is to choose from; `POST /api/ui` (`lang=`, `theme=`)
-changes the choice, and the screen follows. The page shows temperatures in Celsius.
+- **The language is chosen once.** On the installer page (step 7, "Language of the
+  thermostat"), which writes `lang=<code>` into `/var/lib/j49/ui`. When that line is not there
+  at the first start, the screen asks (a list of the languages; turn and click), and `j49-mqtt`
+  waits with its connection until the answer is there. There is no setting for it on the screen
+  or on the web page: Home Assistant keeps the names it gets, so a later change would leave it
+  with names in two languages. To change it all the same: edit `lang=` in `/var/lib/j49/ui`
+  and restart, or install again.
 
-`j49-mqtt` takes the names of the entities from the same language file (`mqtt.*`) and announces
-them again when the language changes. Topics, payloads and tune names are the same in every
-language.
+The web page uses the same files: its texts are the `web.*` keys, and it has a theme list
+under "Device". `GET /api/ui` gives the page the texts and what there is to choose from;
+`POST /api/ui` (`theme=`, `splash=`) changes the choice, and the screen follows. The page shows
+temperatures in Celsius.
+
+`j49-mqtt` takes the names of the entities from the same language file (`mqtt.*`). The entity
+ids it proposes to Home Assistant are English and the same in every language
+(`sensor.j49_<last four of the MAC>_humidity`); Home Assistant uses them for an entity it sees
+for the first time. Topics, payloads and tune names are the same in every language.
 
 English, Dutch and the four themes are also built into the program, so it works without those
 files (the installer uses it that way).
@@ -297,8 +306,8 @@ threshold.
 | `tune`, `tune/set` | out, in | a tune by name, played on the piezo; a select "Tune". Our own: `ding`, `done`, `happy`, `alarm`, `sleep`. Public-domain melodies written out by us: `ode`, `elise`, `nachtmusik`, `toccata`, `mountainking`, `frerejacques`, `twinkle`, `birthday`, `jinglebells`, `cancan`, `tell`, `fifth`, `turkishmarch`, `spring`, `canon`, `weddingmarch`, `silentnight`, `tannenbaum`, `ducklings`, `auldlangsyne`, `yankee`, `entertainer`, `taps`, `greensleeves`, `susanna`, `marylamb`, `londonbridge`, `saints`, `charge` |
 | `tune/custom`, `tune/custom/set` | out, in | a melody in RTTTL, e.g. `x:d=8,o=5,b=200:c,e,g`; a text entity "Tune (RTTTL)". `tune/set` takes RTTTL as well |
 | `sleep`, `sleep/set` | out, in | `ON` / `OFF`: sleeping allowed (`j49-sleep`) |
-| `sleep/state` | out | `slaapt` / `wakker`; "slaapt" is sent just before the device suspends |
-| `sleep/last_wake`, `sleep/last_slept` | out | what woke it last (`backplate`, `wifi of ring`, `timer`) and how long it slept, in s |
+| `sleep/state` | out | `asleep` / `awake`; "asleep" is sent just before the device suspends. A fixed English word in every language; Home Assistant shows the word of the chosen language and keeps this one in the attribute `key` |
+| `sleep/last_wake`, `sleep/last_slept` | out | what woke it last (`backplate`, `timer`, `mqtt`, `web`, `ssh`, `ring`, `wifi`, `unknown`; fixed words, shown in the chosen language as above) and how long it slept, in s |
 
 `screen` is the display only (backlight off after 25 s without input), not a sleep state of the
 device. The sleep of the head unit is in the `sleep` topics (see `sleep-j49.md`). `j49-screen` reports the display in

@@ -5,23 +5,26 @@ import { ListFace, ListInfo } from "list.slint";
 import { ConfirmFace, ConfirmInfo } from "confirm.slint";
 import { WifiFace, WifiInfo } from "wifi.slint";
 import { SplashFace, SplashInfo } from "splash.slint";
+import { LangFace, LangInfo, LangItem } from "lang.slint";
 export { Theme }
 
 export component Screen inherits Window {
     width: 320px;
     height: 320px;
     background: Theme.bg-fill;
-    // 0 dial, 1 list, 2 web login question, 3 WiFi setup, 4 start screen
+    // 0 dial, 1 list, 2 web login question, 3 WiFi setup, 4 start screen, 5 the language question
     in property <int> page;
     in property <DialInfo> dial;
     in property <ListInfo> list;
     in property <ConfirmInfo> confirm;
     in property <WifiInfo> wifi;
     in property <SplashInfo> splash;
+    in property <LangInfo> lang;
 
     if page == 0 : DialFace { d: dial; }
     if page == 1 : ListFace { d: list; }
     if page == 2 : ConfirmFace { d: confirm; }
     if page == 3 : WifiFace { d: wifi; }
     if page == 4 : SplashFace { d: splash; }
+    if page == 5 : LangFace { d: lang; }
 }

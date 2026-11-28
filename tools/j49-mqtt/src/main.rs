@@ -568,14 +568,17 @@ fn states() -> Vec<(&'static str, String)> {
     // message still gets out), and what woke the device last
     let sl = kv("/run/j49-sleep.state");
     if let Some(st) = sl.get("state") {
-        // in the chosen language (texts mqtt.v.*), like the names of the entities
-        v.push(("sleep/state", tm(if st == "asleep" { "v.asleep" } else { "v.awake" })));
+        // The topic carries a fixed English word, the same in every language: an automation
+        // that reads it keeps working when the language changes. Home Assistant shows the word
+        // of the chosen language (label_template in the discovery) and keeps the fixed one in
+        // the attribute "key".
+        v.push(("sleep/state", if st == "asleep" { "asleep" } else { "awake" }.to_string()));
         let why = match sl.get("last_wake").map(|s| s.as_str()).unwrap_or("") {
-            "" => String::new(),
-            k @ ("backplate" | "timer" | "mqtt" | "web" | "ssh" | "ring" | "wifi") => tm(&format!("v.wake.{k}")),
-            _ => tm("v.wake.unknown"),
+            "" => "",
+            k if WAKE_KEYS.contains(&k) => k,
+            _ => "unknown",
         };
-        v.push(("sleep/last_wake", why));
+        v.push(("sleep/last_wake", why.to_string()));
         v.push(("sleep/last_slept", sl.get("last_slept").cloned().unwrap_or_else(|| "0".into())));
     }
     // the tune played last: a name from the list, or a melody of the user's own
@@ -612,6 +615,20 @@ fn states() -> Vec<(&'static str, String)> {
     v
 }
 /// A command arrived on `<prefix>/<what>/set`.
+/// What can wake the head unit, as j49-sleep names it and as the topic sleep/last_wake carries it.
+const WAKE_KEYS: [&str; 7] = ["backplate", "timer", "mqtt", "web", "ssh", "ring", "wifi"];
+/// For the discovery of a sensor whose topic carries a fixed word: Home Assistant shows the
+/// word of the chosen language instead (a word it does not know is shown as it is).
+fn label_template(pairs: &[(&str, String)]) -> String {
+    let map: Vec<String> = pairs
+        .iter()
+        .map(|(k, label)| format!("'{k}':'{}'", label.replace('\\', "").replace('\'', "").replace('"', "")))
+        .collect();
+    format!(r#""value_template":"{{{{ {{{}}}.get(value, value) }}}}""#, map.join(","))
+}
+/// ... and keeps the fixed word in the attribute "key".
+const KEY_ATTRIBUTE: &str = r#""json_attributes_template":"{{ {'key': value} | tojson }}""#;
+
 fn command(what: &str, payload: &str) {
     let payload = payload.trim();
     // j49-sleep reads this to tell a wake by the broker from one by the web page or SSH
@@ -762,6 +779,23 @@ fn discovery(c: &Cfg) -> Vec<(String, String)> {
             ),
         ));
     }
+    // The entity id in Home Assistant is English and the same in every language
+    // (sensor.j49_b847_humidity); only the name follows the language. Home Assistant uses it
+    // for an entity it sees for the first time; one it already has keeps its id.
+    let tail: String = id.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    for (topic, json) in all.iter_mut() {
+        let parts: Vec<&str> = topic.split('/').collect();
+        if parts.len() < 4 || !json.starts_with('{') {
+            continue;
+        }
+        let (kind, obj) = (parts[parts.len() - 4], parts[parts.len() - 2]);
+        // the day entities have the Dutch day codes in their topic (see above)
+        let obj = match obj.strip_prefix("schedule_").and_then(|d| OLD_DAYS.iter().position(|o| *o == d)) {
+            Some(i) => format!("schedule_{}", DAYS[i]),
+            None => obj.to_string(),
+        };
+        json.insert_str(1, &format!(r#""default_entity_id":"{kind}.j49_{tail}_{obj}","#));
+    }
     // "@key@" in a name is the text mqtt.<key> of the chosen language
     for (_, json) in all.iter_mut() {
         while let Some(a) = json.find("\"name\":\"@") {
@@ -836,11 +870,11 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
         ),
         (
             t("sensor", "sleep_state"),
-            format!(r#"{{"name":"@sleep_state@","unique_id":"j49_{id}_sleep_state","state_topic":"{pre}/sleep/state","icon":"mdi:power-sleep",{dev}}}"#),
+            format!(r#"{{"name":"@sleep_state@","unique_id":"j49_{id}_sleep_state","state_topic":"{pre}/sleep/state",{},"json_attributes_topic":"{pre}/sleep/state",{KEY_ATTRIBUTE},"icon":"mdi:power-sleep",{dev}}}"#, label_template(&[("asleep", tm("v.asleep")), ("awake", tm("v.awake"))])),
         ),
         (
             t("sensor", "sleep_last_wake"),
-            format!(r#"{{"name":"@last_wake@","unique_id":"j49_{id}_last_wake","state_topic":"{pre}/sleep/last_wake","icon":"mdi:alarm","entity_category":"diagnostic",{dev}}}"#),
+            format!(r#"{{"name":"@last_wake@","unique_id":"j49_{id}_last_wake","state_topic":"{pre}/sleep/last_wake",{},"json_attributes_topic":"{pre}/sleep/last_wake",{KEY_ATTRIBUTE},"icon":"mdi:alarm","entity_category":"diagnostic",{dev}}}"#, label_template(&WAKE_KEYS.iter().chain(["unknown"].iter()).map(|k| (*k, tm(&format!("v.wake.{k}")))).collect::<Vec<_>>())),
         ),
         (
             t("sensor", "sleep_last_slept"),
@@ -1024,6 +1058,18 @@ fn session(c: &Cfg) -> std::io::Result<()> {
 
 fn main() {
     let mut said_unconfigured = false;
+    // The names Home Assistant gets are in the language of the thermostat, and it keeps them.
+    // So wait until the language is known: chosen on the installer page, or on the thermostat
+    // at its first start (j49-screen asks when /var/lib/j49/ui has no lang=).
+    let mut said_waiting = false;
+    while kv("/var/lib/j49/ui").get("lang").map(|l| l.is_empty()).unwrap_or(true) && std::env::var("J49_LANG").is_err() {
+        if !said_waiting {
+            eprintln!("no language chosen yet (lang= in /var/lib/j49/ui): waiting with MQTT");
+            said_waiting = true;
+            status("unconfigured", "no language chosen yet");
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
     loop {
         let stamp = cfg_stamp();
         let mut refused = false;
@@ -1100,6 +1146,14 @@ mod tests {
         for (topic, json) in discovery(&c) {
             assert!(!json.contains('@'), "{topic}: {json}");
         }
+        // English entity ids, whatever the language
+        assert!(discovery(&c).iter().any(|(t, j)| t.ends_with("/humidity/config") && j.starts_with(r#"{"default_entity_id":"sensor.j49_"#) && j.contains("_humidity\",")));
+        assert!(discovery(&c).iter().any(|(t, j)| t.ends_with("/schedule_ma/config") && j.contains("_schedule_mon\",")));
+        // a sensor with fixed words on its topic: the discovery carries the words of the language
+        let wake = discovery(&c).into_iter().find(|(t, _)| t.ends_with("_last_wake/config")).expect("last_wake").1;
+        assert!(wake.contains("'mqtt':'MQTT','web':'web page','ssh':'SSH'") && wake.contains(".get(value, value) }}"), "{wake}");
+        assert!(wake.contains("{'key': value} | tojson") && wake.contains("\"json_attributes_topic\":\"p/sleep/last_wake\""), "{wake}");
+        assert!(json_value(&wake.chars().collect::<Vec<_>>(), &mut 0, 0).is_some(), "{wake}");
         assert!(discovery(&c).iter().any(|(t, j)| t.ends_with("/schedule_ma/config") && j.contains("\"name\":\"Schedule Monday\"") && j.contains("p/schedule/mon/set")));
     }
     #[test]

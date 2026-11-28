@@ -135,7 +135,6 @@ button.danger{border-color:var(--red);color:var(--red)}
   <h2 data-t="device">Device</h2>
   <div class="row"><div class="what" data-t="brightness">Screen brightness</div><input type="range" id="d-bright" min="10" max="120" step="2" aria-label="brightness" data-ta="aria.brightness"></div>
   <div class="row"><div class="what" data-t="volume">Volume of the beeps</div><input type="range" id="d-vol" min="0" max="10" step="1" aria-label="volume" data-ta="aria.volume"></div>
-  <div class="row"><div class="what" data-t="language">Language</div><select id="d-lang" aria-label="language" data-ta="aria.language"></select></div>
   <div class="row"><div class="what" data-t="theme">Theme</div><select id="d-theme" aria-label="theme" data-ta="aria.theme"></select></div>
   <div class="row"><div class="what"><span data-t="splash">Start screen</span><small data-t="splash.help"></small></div>
     <select id="d-splash" aria-label="start screen" data-ta="aria.splash"><option value="logo" data-t="splash.logo"></option><option value="name" data-t="splash.name"></option><option value="flame" data-t="splash.flame"></option><option value="none" data-t="splash.none"></option></select></div>
@@ -212,7 +211,8 @@ function applyUi() {
   document.querySelectorAll("[data-ta]").forEach(e => e.setAttribute("aria-label", T(e.dataset.ta)));
   // The page looks like the installer page (tools/web-installer): the same colours and type,
   // whatever theme the screen of the thermostat has.
-  for (const [id, list, cur] of [["d-lang", UI.langs, UI.lang], ["d-theme", UI.themes, UI.theme]]) {
+  // the language is not chosen here: it is set when the thermostat is installed
+  for (const [id, list, cur] of [["d-theme", UI.themes, UI.theme]]) {
     const sel = $(id); sel.textContent = "";
     for (const it of list) { const o = document.createElement("option"); o.value = it.id; o.textContent = it.name; sel.appendChild(o); }
     sel.value = cur;
@@ -388,8 +388,8 @@ $("d-bright").onchange = () => dev("brightness=" + $("d-bright").value);
 $("d-vol").onchange = () => dev("volume=" + $("d-vol").value);
 $("d-ring").oninput = () => devDirty = true;
 $("d-font").onchange = () => dev("font=" + $("d-font").value);
-$("d-lang").onchange = $("d-theme").onchange = $("d-splash").onchange = async () => {
-  try { await api("POST", "/api/ui", "lang=" + $("d-lang").value + "\ntheme=" + $("d-theme").value + "\nsplash=" + $("d-splash").value + "\n"); await loadUi(); } catch (e) { say(e.message, "err"); }
+$("d-theme").onchange = $("d-splash").onchange = async () => {
+  try { await api("POST", "/api/ui", "theme=" + $("d-theme").value + "\nsplash=" + $("d-splash").value + "\n"); await loadUi(); } catch (e) { say(e.message, "err"); }
 };
 $("d-ring-save").onclick = () => dev("ringrev=" + $("d-ring").value.trim());
 document.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => {

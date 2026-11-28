@@ -27,6 +27,12 @@ This project stands on the work of others. Thank you.
 See [tools/themes/fonts/LICENSES.md](tools/themes/fonts/LICENSES.md): Sora and Outfit (their Project
 Authors, through Google Fonts).
 
+## Flags
+
+The flags of the language question (`tools/logo/flags`) are the waved flags of
+[Noto Emoji](https://github.com/googlefonts/noto-emoji) (`third_party/region-flags`), which are
+in the public domain; see `tools/logo/flags/LICENSE`.
+
 ## Ideas and formats
 
 - **Home Assistant**: the look of the thermostat card that the dial follows, MQTT discovery,

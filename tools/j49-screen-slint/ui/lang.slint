@@ -1,0 +1,56 @@
+// The question of a first start: which language. A flag for each; the one under the cursor has
+// a line around it and its name under the row. The texts follow the language under the cursor.
+import { Theme } from "theme.slint";
+
+export struct LangItem {
+    // shown as letters when there is no flag for the language
+    code: string,
+    name: string,
+    selected: bool,
+    // the flag (tools/logo/flags); an empty image: the code as letters
+    flag: image,
+}
+export struct LangInfo {
+    title: string,
+    hint: string,
+    items: [LangItem],
+}
+
+export component LangFace inherits Rectangle {
+    in property <LangInfo> d;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+    property <int> n: max(1, d.items.length);
+    property <length> gap: 22px;
+    // the flags in one row, in the middle; smaller when there are more than two
+    property <length> w: min(112px, (270px - (n - 1) * gap) / n);
+    property <length> h: w * 3 / 4;
+    property <length> left: (320px - n * w - (n - 1) * gap) / 2;
+
+    Text { x: 0px; y: 44px; width: 320px; horizontal-alignment: center;
+        text: d.title; color: Theme.accent; font-family: Theme.text-font; font-size: 26px; }
+    for item[i] in d.items : Rectangle {
+        // the line around the chosen one, with a little room between it and the flag
+        x: left + i * (w + gap) - 9px; y: 158px - h / 2 - 9px; width: w + 18px; height: h + 18px;
+        border-radius: 14px;
+        border-width: item.selected ? 4px : 0px;
+        border-color: Theme.accent;
+        background: item.selected ? Theme.surface : transparent;
+        if item.flag.width > 0 : Image {
+            x: 9px; y: 9px; width: w; height: h; source: item.flag; image-fit: contain;
+            opacity: item.selected ? 1 : 0.55;
+        }
+        if item.flag.width == 0 : Text {
+            x: 9px; y: 9px; width: w; height: h; horizontal-alignment: center; vertical-alignment: center;
+            text: item.code; color: item.selected ? Theme.strong : Theme.dim; font-family: Theme.text-font; font-size: 28px;
+        }
+    }
+    for item[i] in d.items : Text {
+        visible: item.selected;
+        x: 0px; y: 158px + h / 2 + 24px; width: 320px; horizontal-alignment: center;
+        text: item.name; color: Theme.strong; font-family: Theme.text-font; font-size: 24px;
+    }
+    Text { x: 0px; y: 270px; width: 320px; horizontal-alignment: center;
+        text: d.hint; color: Theme.dim; font-family: Theme.text-font; font-size: 13px; }
+}

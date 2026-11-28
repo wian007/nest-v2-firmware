@@ -90,6 +90,10 @@ pub const BUILTIN_THEMES: [(&str, &str); 1] = [("default", include_str!("../../t
 pub type Texts = std::collections::HashMap<&'static str, &'static str>;
 pub static TEXTS: Mutex<Option<(&'static Texts, &'static Texts)>> = Mutex::new(None); // chosen language, English
 pub static UI_LANG: Mutex<String> = Mutex::new(String::new());
+/// Is the language chosen (lang= in /var/lib/j49/ui)? The installer page writes it; when it did
+/// not, the screen asks at the first start (the page P_LANG). There is no other place to change
+/// it: the names Home Assistant gets from j49-mqtt follow it, and j49-mqtt waits for it.
+pub static LANG_KNOWN: AtomicBool = AtomicBool::new(true);
 pub static UI_THEME: Mutex<String> = Mutex::new(String::new());
 /// Which start screen: chosen in /var/lib/j49/ui (splash=<style>) or on the web page.
 pub const SPLASH_STYLES: [&str; 4] = ["logo", "name", "flame", "none"]; // the first is the default
@@ -290,7 +294,9 @@ pub fn load_ui() {
     let get = |key: &str| s.lines().find_map(|l| l.strip_prefix(key).and_then(|v| v.strip_prefix('=')).map(|v| v.trim().to_string()));
     // J49_LANG and J49_THEME win over the file (screenshots on a PC)
     let env = |k: &str| std::env::var(k).ok();
-    set_language(&env("J49_LANG").or_else(|| get("lang")).unwrap_or_else(|| "en".into()));
+    let lang = env("J49_LANG").or_else(|| get("lang")).filter(|l| !l.is_empty());
+    LANG_KNOWN.store(lang.is_some(), Ordering::Relaxed);
+    set_language(&lang.unwrap_or_else(|| "en".into()));
     set_theme(&env("J49_THEME").or_else(|| get("theme")).unwrap_or_else(|| "default".into()));
     // J49_FONT tries a font with any theme (screenshots, the emulator)
     if let Some(font) = env("J49_FONT") {
@@ -304,7 +310,10 @@ pub fn save_ui() {
     let old = std::fs::read_to_string(UI_FILE).unwrap_or_default();
     // (splash= and anything else in the file is kept as it is)
     let mut out: String = old.lines().filter(|l| !l.starts_with("lang=") && !l.starts_with("theme=")).map(|l| format!("{l}\n")).collect();
-    out.push_str(&format!("lang={}\ntheme={}\n", UI_LANG.lock().unwrap(), UI_THEME.lock().unwrap()));
+    if LANG_KNOWN.load(Ordering::Relaxed) {
+        out.push_str(&format!("lang={}\n", UI_LANG.lock().unwrap()));
+    }
+    out.push_str(&format!("theme={}\n", UI_THEME.lock().unwrap()));
     let _ = std::fs::create_dir_all("/var/lib/j49");
     let tmp = format!("{UI_FILE}.tmp");
     if std::fs::write(&tmp, out).is_ok() {
@@ -1406,6 +1415,7 @@ pub const P_SETTINGS: usize = 4;
 pub const P_CONFIRM: usize = 5;
 pub const P_SPLASH: usize = 6;
 pub const P_WIFI: usize = 7; // the WiFi setup access point is open (j49-wifi): what to do
+pub const P_LANG: usize = 8; // no language chosen yet (a first start): choose one
 pub const SPLASH_MS: u64 = 2500;
 
 /// What the dial shows, gathered in one place. J49_DEMO=1 gives sample values (screenshots on a
@@ -1639,6 +1649,25 @@ fn ui_rows(rows: &[(&str, &str, u32)], row: u32, edit: bool) -> Vec<UiRow> {
         .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.to_string(), color: *col, selected: i as u32 == row, editing: edit && i as u32 == row })
         .collect()
 }
+/// The languages there are: (code, its own name).
+pub fn languages() -> Vec<(String, String)> {
+    list_files("lang", "txt", &BUILTIN_LANGS)
+        .into_iter()
+        .map(|code| {
+            let name = find_file("lang", &code, "txt", &BUILTIN_LANGS)
+                .and_then(|t| t.lines().find_map(|l| l.strip_prefix("lang.name=").map(|n| n.trim().to_string())))
+                .unwrap_or_else(|| code.to_uppercase());
+            (code, name)
+        })
+        .collect()
+}
+/// The question of a first start: which language. The texts follow the row under the cursor.
+pub fn language_page() -> ListPage {
+    let row = ROW.load(Ordering::Relaxed);
+    let langs = languages();
+    let rows: Vec<(&str, &str, u32)> = langs.iter().map(|(_, name)| (name.as_str(), "", c::text())).collect();
+    ListPage { title: t("screen.language"), rows: ui_rows(&rows, row, false), hint: t("screen.turn_move_click_choose"), above: false, below: false }
+}
 pub const MENU_ROWS: u32 = 6;
 pub fn menu_page() -> ListPage {
     let row = ROW.load(Ordering::Relaxed);
@@ -1655,7 +1684,9 @@ pub fn menu_page() -> ListPage {
     ];
     ListPage { title: t("screen.menu"), rows: ui_rows(&rows, row, false), hint: t("screen.turn_move_click_choose"), above: false, below: false }
 }
-pub const SETTINGS_ROWS: u32 = 8;
+// The language is not in this list: it is chosen on the installer page (lang= in
+// /var/lib/j49/ui), because the names Home Assistant gets follow it.
+pub const SETTINGS_ROWS: u32 = 7;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1668,9 +1699,8 @@ pub fn settings_page() -> ListPage {
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
-        (t("screen.language"), t("lang.name"), c::text()),
         (t("screen.theme"), theme.as_str(), c::text()),
-        (t("screen.restart"), if edit && row == 6 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.restart"), if edit && row == 5 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     ListPage { title: t("screen.settings"), rows: ui_rows(&rows, row, edit), hint: t("screen.click_change_turn_value"), above: false, below: false }
@@ -1926,6 +1956,15 @@ pub fn click(page: &AtomicUsize) {
     let p = page.load(Ordering::Relaxed);
     let row = ROW.load(Ordering::Relaxed);
     match p {
+        P_LANG => {
+            if let Some((code, _)) = languages().get(row as usize) {
+                set_language(code);
+            }
+            LANG_KNOWN.store(true, Ordering::Relaxed);
+            save_ui();
+            ROW.store(0, Ordering::Relaxed);
+            page.store(P_DIAL, Ordering::Relaxed);
+        }
         P_DIAL => {
             ROW.store(0, Ordering::Relaxed);
             page.store(P_MENU, Ordering::Relaxed);
@@ -1983,16 +2022,11 @@ pub fn click(page: &AtomicUsize) {
                     }
                 }
                 4 => {
-                    let cur = UI_LANG.lock().unwrap().clone();
-                    set_language(&next_of(list_files("lang", "txt", &BUILTIN_LANGS), &cur));
-                    save_ui();
-                }
-                5 => {
                     let cur = UI_THEME.lock().unwrap().clone();
                     set_theme(&next_of(list_files("themes", "theme", &BUILTIN_THEMES), &cur));
                     save_ui();
                 }
-                6 => {
+                5 => {
                     if edit {
                         save_settings();
                         let _ = std::process::Command::new("systemctl").arg("reboot").spawn();
@@ -2026,6 +2060,17 @@ pub fn turn(page: &AtomicUsize, step: i32) {
     }
     let p = page.load(Ordering::Relaxed);
     match p {
+        P_LANG => {
+            let langs = languages();
+            let row = ROW.load(Ordering::Relaxed);
+            let new = (row as i32 + step).clamp(0, langs.len() as i32 - 1) as u32;
+            if new != row {
+                ROW.store(new, Ordering::Relaxed);
+                piezo_beep(1300.0, 15);
+                // the page speaks the language under the cursor
+                set_language(&langs[new as usize].0);
+            }
+        }
         P_DIAL => {
             if !HEAT_MODE.load(Ordering::Relaxed) {
                 return;
@@ -2219,6 +2264,7 @@ pub fn run(the_skin: &'static dyn Skin) {
         "settings" => P_SETTINGS,
         "install" => P_INSTALL,
         "splash" => P_SPLASH,
+        "lang" => P_LANG,
         "wifi" => {
             *WIFI_SETUP.lock().unwrap() = Some(("J49-SETUP-A1B2".into(), "192.168.4.1".into()));
             P_WIFI
@@ -2313,12 +2359,25 @@ pub fn run(the_skin: &'static dyn Skin) {
         if page.load(Ordering::Relaxed) == P_SPLASH && !once && (started.elapsed() >= Duration::from_millis(SPLASH_MS) || a != act0) {
             page.store(P_DIAL, Ordering::Relaxed);
         }
+        // a first start: the language first, before the dial and before the WiFi setup page
+        if !LANG_KNOWN.load(Ordering::Relaxed) && !once && !install_mode && matches!(page.load(Ordering::Relaxed), P_DIAL | P_WIFI) {
+            let at = languages().iter().position(|(code, _)| *code == *UI_LANG.lock().unwrap()).unwrap_or(0);
+            ROW.store(at as u32, Ordering::Relaxed);
+            page.store(P_LANG, Ordering::Relaxed);
+        }
         let splash = page.load(Ordering::Relaxed) == P_SPLASH;
         let shown = page.load(Ordering::Relaxed);
         // a skin draws every page but the installer's; a page nobody draws stays dark
         let fb = match skin().render(shown, lit) {
             Some(fb) => fb,
             None if shown == P_INSTALL => render_install(&read_install_state(&state_path)),
+            None if shown == P_LANG => {
+                // a skin that does not draw the question: English, and no question
+                LANG_KNOWN.store(true, Ordering::Relaxed);
+                save_ui();
+                page.store(P_DIAL, Ordering::Relaxed);
+                continue;
+            }
             None => {
                 let mut fb = Fb::new();
                 fb.fill(c::bg());
