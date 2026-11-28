@@ -2,23 +2,20 @@
 
 | File | From | Licence |
 |---|---|---|
-| `default.font`, `plain.font` | this project | MIT, as the rest of the repository |
-| `fixed.font` | the X Window System "misc-fixed" 5x7 font, in the distribution of Markus Kuhn, <https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html> | public domain |
-| `matrix.font` | Matrix Sans / Matrix Mono, <https://github.com/FriedOrange/MatrixSans> | SIL Open Font License 1.1, text below. Our file is a modified version: a subset, fitted to a 5x7 grid. |
-| `roboto.sfont` | Roboto Medium, <https://github.com/googlefonts/roboto> (Copyright 2011 Google Inc.) | Apache License 2.0, text in `Apache-2.0.txt`. Our file is a rendering of the font at fixed sizes, not the font itself. |
-| `inter.sfont` | Inter Medium, <https://github.com/rsms/inter> (Copyright (c) 2016 The Inter Project Authors) | SIL Open Font License 1.1, text below. A modified version: rendered at fixed sizes, a subset. |
-| `noto.sfont` | Noto Sans Medium, <https://github.com/notofonts/latin-greek-cyrillic> (Copyright 2022 The Noto Project Authors) | SIL Open Font License 1.1, text below. A modified version: rendered at fixed sizes, a subset. |
+| `default.font` | this project (the built-in 5x7 font of the program, for a skin of your own) | GPL-3.0-only, as the rest of the repository |
+| `sora.ttf` | Sora SemiBold, <https://fonts.google.com/specimen/Sora>. A modified version: one weight, cut down to digits and a few signs. | SIL Open Font License 1.1 (below) |
+| `outfit.ttf` | Outfit Regular, <https://fonts.google.com/specimen/Outfit>. A modified version: one weight, cut down to Latin. | SIL Open Font License 1.1 (below) |
 
-The `.font` files were made with `import-font.py` (each says at its top where it comes from),
-the `.sfont` files with `make-sans.py`.
+`default.font` is a dump of the built-in font (`--dump-font`). `sora.ttf` and `outfit.ttf` are
+also built into the program, as the fonts to fall back on.
 
-## SIL Open Font License 1.1 (Matrix Sans, Inter, Noto Sans)
+## SIL Open Font License 1.1 (Sora, Outfit)
 
-The licence text is the same for the three; each has its own copyright line, given in the
-table above. Below is the text as Matrix Sans has it.
+The licence text is the same for these fonts; each has its own copyright line, in the font file
+(the name table). Below is the text of one of them.
 
 ```
-Copyright 2026 The Matrix Sans Project Authors (https://github.com/FriedOrange/MatrixSans)
+Copyright the authors of each font (see the table above)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -551,7 +551,13 @@ fn states() -> Vec<(&'static str, String)> {
     }
     if fresh(&pir, 30) {
         let mt: u64 = pir.get("motion_t").and_then(|s| s.parse().ok()).unwrap_or(0);
-        v.push(("motion", if now <= mt + 30 { "ON" } else { "OFF" }.to_string()));
+        let nt: u64 = pir.get("near_t").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let (any, near) = (now <= mt + 30, now <= nt + 30);
+        let onoff = |b: bool| if b { "ON" } else { "OFF" }.to_string();
+        // motion: any movement; near: a strong one (close to the thermostat); far: a weak one only
+        v.push(("motion", onoff(any)));
+        v.push(("motion_near", onoff(near)));
+        v.push(("motion_far", onoff(any && !near)));
     }
     if fresh(&als, 30) {
         if let Some(x) = als.get("vis") {
@@ -805,6 +811,14 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
             format!(r#"{{"name":"@motion@","unique_id":"j49_{id}_motion","state_topic":"{pre}/motion","device_class":"motion",{dev}}}"#),
         ),
         (
+            t("binary_sensor", "motion_near"),
+            format!(r#"{{"name":"@motion_near@","unique_id":"j49_{id}_motion_near","state_topic":"{pre}/motion_near","device_class":"motion",{dev}}}"#),
+        ),
+        (
+            t("binary_sensor", "motion_far"),
+            format!(r#"{{"name":"@motion_far@","unique_id":"j49_{id}_motion_far","state_topic":"{pre}/motion_far","device_class":"motion",{dev}}}"#),
+        ),
+        (
             t("binary_sensor", "relay"),
             format!(r#"{{"name":"@relay@","unique_id":"j49_{id}_relay","state_topic":"{pre}/relay","device_class":"heat",{dev}}}"#),
         ),
@@ -814,7 +828,7 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
         ),
         (
             t("sensor", "battery"),
-            format!(r#"{{"name":"@battery@","unique_id":"j49_{id}_batt","state_topic":"{pre}/battery","device_class":"voltage","unit_of_measurement":"V","state_class":"measurement","entity_category":"diagnostic",{dev}}}"#),
+            format!(r#"{{"name":"@battery@","unique_id":"j49_{id}_batt","state_topic":"{pre}/battery","device_class":"voltage","unit_of_measurement":"V","suggested_display_precision":2,"state_class":"measurement","entity_category":"diagnostic",{dev}}}"#),
         ),
         (
             t("switch", "screen"),

@@ -304,8 +304,10 @@ const FET_DEFAULT: [u8; 13] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0];
 
 /// Latest PIR and ambient-light readings for other programs (j49-screen). The backplate sends
 /// both about once a second once the sensor handshake is done.
-///   /run/bpd/pir: "pir=<level>\nmotion_t=<unix s of last level >= 2>\nt=<unix s>\n"
+///   /run/bpd/pir: "pir=<level>\nmotion_t=<unix s of last level >= 2>\nnear_t=<unix s of last level >= NEAR_LEVEL>\nt=<unix s>\n"
 ///   /run/bpd/als: "vis=<counts>\nir=<counts>\nt=<unix s>\n"
+/// A PIR level from here on counts as movement near the thermostat (below it, from 2 up: far).
+const NEAR_LEVEL: u16 = 15;
 /// Unix time of the last PIR frame. PIR arrives about once a second while the backplate streams,
 /// so a stale value means the handshake has to be done (again).
 static LAST_PIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -607,6 +609,7 @@ fn publish_heat(t: &Thermostat, demand: bool, reason: &str, next: Option<(u32, f
 
 fn publish_live(f: &Frame) {
     static LAST_MOTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static LAST_NEAR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if !f.crc_ok {
         return;
     }
@@ -621,8 +624,14 @@ fn publish_live(f: &Frame) {
             if v >= 2 {
                 LAST_MOTION.store(now, std::sync::atomic::Ordering::Relaxed);
             }
+            // The one PIR level is stronger the nearer the movement is (measured 2026-11-28 on a
+            // thermostat: a hand 20 cm in front of it 24 to 59, a person 2 to 3 m away 2 to 7).
+            if v >= NEAR_LEVEL {
+                LAST_NEAR.store(now, std::sync::atomic::Ordering::Relaxed);
+            }
             let m = LAST_MOTION.load(std::sync::atomic::Ordering::Relaxed);
-            ("pir", format!("pir={v}\nmotion_t={m}\nt={now}\n"))
+            let n = LAST_NEAR.load(std::sync::atomic::Ordering::Relaxed);
+            ("pir", format!("pir={v}\nmotion_t={m}\nnear_t={n}\nt={now}\n"))
         }
         (0x0a, 4) => {
             let vis = u16::from_le_bytes([f.payload[0], f.payload[1]]);

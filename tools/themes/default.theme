@@ -1,36 +1,47 @@
-# The default look: dark, with an amber accent.
+# The default look: dark and soft, after a "neumorphic" music player: a raised disc in the dial
+# with a bevel, rounded rows, the cursor as a pressed-in row, a warm orange that fades to amber.
 # A theme is a list of key=value lines; colours are RRGGBB. Copy this file, change it, give it
 # another name ending in .theme, and choose it under Settings > Theme on the device (or with
 # theme=<name> in /var/lib/j49/ui). Themes are looked for in /var/lib/j49/themes (your own) and
-# /usr/share/j49/themes (these). Keys that are missing keep the value of this default theme.
+# /usr/share/j49/themes (this one). Keys that are missing keep the value of this default theme.
+# docs/themes.md explains every key.
 name=DEFAULT
-bg=0a0c10
-# panels and rows, and the row under the cursor
-surface=10131a
-surface2=171b24
+# soft: rounded rows and buttons, a raised disc in the dial, gradients. flat: plain shapes.
+style=soft
+# the background fades from bg (top) to bg2 (bottom); the same colour twice is no fade
+bg=23262b
+bg2=1b1d21
+# a raised surface (rows, buttons), and the pressed-in row under the cursor
+surface=2c3036
+surface2=1a1c20
 # thin lines and empty tracks
-line=2a3040
+line=363a41
 # text: weak, normal, strong
-dim=6b7488
-text=d6dae3
-strong=f0f2f6
-# the accent: titles, the cursor, the dial when it is not heating
-accent=f0b429
+dim=7d838d
+text=c8cdd5
+strong=eef0f3
+# the accent: titles, the dial when the heating is not on. It fades to accent2 on the buttons.
+accent=ff4d17
+accent2=ffb21f
 # the dial and the status line while heating
-heat=ff8a3d
-ok=45c16b
-error=e5484d
+heat=ff4d17
+ok=5fbf86
+error=ff5a5f
 # the room temperature
-info=3dbdc9
+info=8ab4d6
 # the word on the start screen (8 characters at most). Which start screen is shown (name,
 # flame or none) is a setting, not part of the theme: splash= in /var/lib/j49/ui.
 splash_text=J49
-# the font of the screen: a file in fonts/. 5x7 dot fonts (.font): default, plain, matrix,
-# fixed. Smooth fonts (.sfont): roboto, inter, noto. Or your own; see docs/thermostat.md.
-font=default
-# how large text is drawn from that font: blocks, dots, smooth, segments or thin
-digits=smooth
+# The two fonts of the screen: TrueType files (.ttf) in the folder fonts/, next to the themes.
+# Put your own file there, in /var/lib/j49/themes/fonts/, and name it here. Keep a file small:
+# it is read from the flash of the thermostat (cut it down to the characters you need, see
+# docs/themes.md).
+#   font_display  the numbers and the clock. It needs only 0-9 . , : - % + and the degree sign.
+#   font_text     everything else. It needs the letters of the languages you use.
+# One weight per file; if you like a bold look, use the bold file of the family.
+font_display=sora.ttf
+font_text=outfit.ttf
 # the font of the web page: a CSS font-family list (fonts the browser has; nothing is downloaded)
-web_font=system-ui, -apple-system, "Segoe UI", sans-serif
+web_font=Outfit, Sora, system-ui, -apple-system, "Segoe UI", sans-serif
 # thickness of the dial in pixels
-dial=14
+dial=16

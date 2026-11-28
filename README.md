@@ -39,7 +39,7 @@ come later is in the [roadmap](#roadmap).
 <p>
 <img src="docs/img/home.png" width="190" alt="The dial: target and room temperature">
 <img src="docs/img/menu.png" width="190" alt="Menu">
-<img src="docs/img/home-assistant-theme.png" width="190" alt="The Home Assistant theme, in Dutch">
+<img src="docs/img/status.png" width="190" alt="The status page, in Dutch">
 <img src="docs/img/install.png" width="190" alt="Installer progress">
 </p>
 
@@ -111,7 +111,7 @@ A list of open work, without dates and without promises.
 | Program | Role | Details |
 |---|---|---|
 | `bpd` | Talks to the backplate over the serial line; the thermostat control loop | [thermostat](docs/thermostat.md), [protocol](docs/backplate-protocol.md), [Heat Link](docs/backplate-heatlink-flow.md) |
-| `j49-screen` | The panel, the ring, the piezo. A library with a small program, so a [skin of your own](docs/thermostat.md#a-skin-of-your-own) can replace screens | [thermostat](docs/thermostat.md) |
+| `j49-screen` | The panel, the ring, the piezo, drawn with Slint (`j49-screen-slint`). The program is a library (`tools/j49-screen`) with a skin that draws the pages, so a [skin of your own](docs/thermostat.md#a-skin-of-your-own) can replace them; the look is a [theme](docs/themes.md) | [thermostat](docs/thermostat.md) |
 | `j49-web` | Web page on port 80 | [thermostat](docs/thermostat.md#web-page-j49-web) |
 | `j49-mqtt` | MQTT and Home Assistant discovery | [thermostat](docs/thermostat.md#home-assistant-j49-mqtt), [cards](docs/home-assistant.md) |
 | `j49-sleep` | Decides when to suspend | [sleep](docs/sleep-j49.md) |
@@ -185,7 +185,8 @@ entities in Home Assistant follow the language. Languages and themes are plain t
 meta-j49/            the Yocto layer: machine nest-j49, kernel and U-Boot patches, image, recipes
 kas/                 the build configuration
 tools/bpd            backplate daemon and thermostat control
-tools/j49-screen     display, ring, sound
+tools/j49-screen     display, ring, sound (the library)
+tools/j49-screen-slint  the screen: Slint pages, themes and fonts as files
 tools/j49-web        web page
 tools/j49-mqtt       MQTT / Home Assistant
 tools/j49-sleep      sleep manager

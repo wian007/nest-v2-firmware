@@ -1,0 +1,124 @@
+// The thermostat dial, 320x320. The same as render_dial() in tools/j49-screen/src/lib.rs.
+import { Theme, Geo, ArcPath } from "theme.slint";
+
+export struct DialInfo {
+    target: float,
+    has-room: bool,
+    room: float,
+    heat-mode: bool,
+    heating: bool,
+    track-color: color,
+    state: string,
+    state-color: color,
+    flame: bool,
+    touched: bool,
+    whole: string,
+    rest: string,
+    off-text: string,
+    room-text: string,
+    now-text: string,
+    next-text: string,
+    clock: string,
+    wifi-link: int,
+    wifi-bars: int,
+}
+
+export component DialFace inherits Rectangle {
+    in property <DialInfo> d;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+
+    property <float> r-out: 152;
+    property <float> r-mid: r-out - Theme.dial / 2;
+    property <length> knob: (Theme.dial + 4) * 1px;
+
+    // soft: a raised disc inside the dial: a shadow to the bottom right, a rim that is light at the
+    // top left and dark at the bottom right (the bevel), then the face of the disc
+    if Theme.soft : Rectangle {
+        x: 41px; y: 42px; width: 244px; height: 244px; border-radius: 122px;
+        background: @linear-gradient(145deg, Theme.bg2.darker(0.3) 0%, Theme.bg2.darker(0.9) 100%);
+    }
+    if Theme.soft : Rectangle {
+        x: 38px; y: 38px; width: 244px; height: 244px; border-radius: 122px;
+        background: @linear-gradient(145deg, Theme.surface.brighter(0.8) 0%, Theme.surface 35%, Theme.bg2.darker(0.8) 100%);
+    }
+    if Theme.soft : Rectangle {
+        x: 41px; y: 41px; width: 238px; height: 238px; border-radius: 119px;
+        background: @linear-gradient(145deg, Theme.surface.brighter(0.15) 0%, Theme.surface.darker(0.1) 45%, Theme.bg2.darker(0.35) 100%);
+    }
+    // the track, the part up to the target, the knob, the room temperature as a tick
+    ArcPath { from: 45; to: 315; radius: r-mid; thick: Theme.dial; line-color: Theme.surface2; }
+    if d.heat-mode : ArcPath {
+        from: 45; to: Geo.angle(d.target); radius: r-mid; thick: Theme.dial;
+        line-color: d.heating ? d.track-color : d.track-color.with-alpha(0.75);
+    }
+    if d.heat-mode : Rectangle {
+        width: knob; height: knob;
+        x: Geo.x(Geo.angle(d.target), r-mid) * 1px - knob / 2;
+        y: Geo.y(Geo.angle(d.target), r-mid) * 1px - knob / 2;
+        border-radius: knob / 2;
+        background: Theme.strong;
+        Rectangle {
+            width: knob - 6px; height: knob - 6px;
+            border-radius: self.width / 2;
+            background: d.track-color;
+        }
+    }
+    if d.has-room : ArcPath {
+        from: Geo.angle(d.room) - 0.9; to: Geo.angle(d.room) + 0.9; radius: r-out - Theme.dial - 5.5;
+        thick: 9; line-color: Theme.info; round: false;
+    }
+
+    // the flame, and what the heating does
+    if d.flame : Path {
+        x: 153px; y: 50px; width: 14px; height: 16px; viewbox-width: 14; viewbox-height: 16;
+        fill: Theme.heat;
+        commands: "M 7 0 C 7 5 13 7 13 11 A 6 5 0 0 1 1 11 C 1 7 7 5 7 0 Z";
+    }
+    Text {
+        x: 0px; y: 68px; width: 320px; horizontal-alignment: center;
+        text: d.state; color: d.state-color; font-family: Theme.text-font; font-size: 16px;
+    }
+    // the target, large; the part after the separator smaller
+    if d.heat-mode : HorizontalLayout {
+        x: 0px; y: 84px; width: 320px; height: 70px;
+        alignment: center;
+        spacing: 3px;
+        Text { text: d.whole; color: d.touched ? Theme.strong : Theme.text; font-family: Theme.display-font; font-size: 58px; }
+        VerticalLayout {
+            padding-top: 10px;
+            alignment: start;
+            Text { text: d.rest; color: d.touched ? Theme.strong : Theme.text; font-family: Theme.display-font; font-size: 26px; }
+        }
+    }
+    if !d.heat-mode : Text {
+        x: 0px; y: 96px; width: 320px; horizontal-alignment: center;
+        text: d.off-text; color: Theme.dim; font-family: Theme.text-font; font-size: 48px;
+    }
+    // the room
+    Text {
+        x: 0px; y: 160px; width: 320px; horizontal-alignment: center;
+        text: d.room-text; color: d.has-room ? Theme.info : Theme.dim; font-family: Theme.display-font; font-size: 26px;
+    }
+    Text {
+        x: 0px; y: 204px; width: 320px; horizontal-alignment: center;
+        text: d.now-text; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+    }
+    Text {
+        x: 0px; y: 222px; width: 320px; horizontal-alignment: center;
+        text: d.next-text; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+    }
+    // the clock in the disc; the WiFi icon in the gap of the ring at the bottom, as on a watch
+    Text {
+        x: 0px; y: 246px; width: 320px; horizontal-alignment: center;
+        text: d.clock; color: Theme.text; font-family: Theme.display-font; font-size: 20px;
+    }
+    for k in 3 : Rectangle {
+        width: 4px;
+        height: (5 + k * 4) * 1px;
+        x: (150 + k * 7) * 1px;
+        y: 306px - self.height;
+        background: d.wifi-link == 0 ? Theme.error : (k < d.wifi-bars ? Theme.text : Theme.line);
+    }
+}

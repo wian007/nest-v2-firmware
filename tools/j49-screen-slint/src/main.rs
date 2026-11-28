@@ -1,0 +1,230 @@
+// j49-screen with Slint: a skin of the j49-screen program (tools/j49-screen/src/lib.rs). The
+// program keeps what it did: the ring, sleep, the control FIFO, the web login. This file only
+// draws the pages. The look is in ui/*.slint; colours, dial thickness and the two fonts come from
+// the theme (tools/themes/*.theme).
+use j49_screen::*;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel};
+use slint::platform::{Platform, WindowAdapter};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+slint::include_modules!();
+
+// The fonts that are always there, so the screen has text even when no font file is installed.
+const FALLBACK_DISPLAY: &[u8] = include_bytes!("../../themes/fonts/sora.ttf");
+const FALLBACK_TEXT: &[u8] = include_bytes!("../../themes/fonts/outfit.ttf");
+
+/// XRGB8888, the format of /dev/fb0 on the panel (and of `Fb`).
+#[derive(Clone, Copy, Default)]
+struct Xrgb(u32);
+impl TargetPixel for Xrgb {
+    fn blend(&mut self, c: PremultipliedRgbaColor) {
+        let k = 255 - c.alpha as u32;
+        let ch = |old: u32, new: u8| (new as u32 + old * k / 255).min(255);
+        self.0 = ch((self.0 >> 16) & 255, c.red) << 16 | ch((self.0 >> 8) & 255, c.green) << 8 | ch(self.0 & 255, c.blue);
+    }
+    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Xrgb((r as u32) << 16 | (g as u32) << 8 | b as u32)
+    }
+}
+
+struct Win(Rc<MinimalSoftwareWindow>);
+impl Platform for Win {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+
+struct Ui {
+    win: Rc<MinimalSoftwareWindow>,
+    screen: Screen,
+    buf: Vec<Xrgb>,
+    /// theme name and font files that are applied
+    applied: String,
+    display_family: String,
+    text_family: String,
+}
+thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
+
+fn color(rgb: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+/// Register a font file and return the name of its family.
+fn register(data: Vec<u8>) -> Option<String> {
+    use slint::fontique_012::fontique;
+    let mut collection = slint::fontique_012::shared_collection();
+    let fonts = collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(data)), None);
+    let ids: Vec<_> = fonts.iter().map(|f| f.0).collect();
+    let name = ids.first().and_then(|id| collection.family_name(*id).map(String::from));
+    // no system fonts on the device: text without a family falls back to what was registered
+    collection.append_generic_families(fontique::GenericFamily::SansSerif, ids.into_iter());
+    name
+}
+
+/// A font file of the theme: the user's own, then the installed one.
+fn font_file(name: &str) -> Option<Vec<u8>> {
+    if name.is_empty() || name.contains('/') || name.contains("..") {
+        return None;
+    }
+    data_dirs().iter().find_map(|d| std::fs::read(format!("{d}/themes/fonts/{name}")).ok())
+}
+
+impl Ui {
+    fn new() -> Ui {
+        let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Win(win.clone()))).expect("platform");
+        win.set_size(slint::PhysicalSize::new(320, 320));
+        let display_family = register(FALLBACK_DISPLAY.to_vec()).unwrap_or_default();
+        let text_family = register(FALLBACK_TEXT.to_vec()).unwrap_or_default();
+        let screen = Screen::new().expect("screen");
+        screen.show().expect("show");
+        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family }
+    }
+
+    /// Colours, dial thickness and fonts of the theme, when the theme has changed.
+    fn theme(&mut self) {
+        let name = UI_THEME.lock().unwrap().clone();
+        let (fd, ft) = (FONT_DISPLAY.lock().unwrap().clone(), FONT_TEXT.lock().unwrap().clone());
+        let key = format!("{name}|{fd}|{ft}|{}|", (0..15).map(|i| c::get(i).to_string()).collect::<Vec<_>>().join(","));
+        if key == self.applied {
+            return;
+        }
+        self.applied = key;
+        // a theme font is registered once; a font that is missing leaves the built-in one
+        let family = |file: &str, current: &str| font_file(file).and_then(register).unwrap_or_else(|| current.to_string());
+        let display = family(&fd, &self.display_family);
+        let text = family(&ft, &self.text_family);
+        let th = self.screen.global::<Theme>();
+        th.set_bg(color(c::bg()));
+        th.set_surface(color(c::surface()));
+        th.set_surface2(color(c::surface2()));
+        th.set_line(color(c::line()));
+        th.set_dim(color(c::dim()));
+        th.set_text(color(c::text()));
+        th.set_strong(color(c::strong()));
+        th.set_accent(color(c::accent()));
+        th.set_heat(color(c::heat()));
+        th.set_ok(color(c::ok()));
+        th.set_error(color(c::error()));
+        th.set_info(color(c::info()));
+        th.set_bg2(color(c::bg2()));
+        th.set_accent2(color(c::accent2()));
+        th.set_soft(c::SOFT.load(std::sync::atomic::Ordering::Relaxed));
+        th.set_dial(c::DIAL.load(std::sync::atomic::Ordering::Relaxed) as f32);
+        th.set_display_font(display.into());
+        th.set_text_font(text.into());
+    }
+
+    fn list(&self, p: ListPage) {
+        let rows: Vec<RowData> = p
+            .rows
+            .into_iter()
+            .map(|r| RowData { label: r.label.into(), value: r.value.into(), value_color: color(r.color), selected: r.selected, editing: r.editing })
+            .collect();
+        self.screen.set_list(ListInfo { title: p.title.into(), hint: p.hint.into(), rows: Rc::new(slint::VecModel::from(rows)).into(), above: p.above, below: p.below });
+        self.screen.set_page(1);
+    }
+
+    fn dial(&self) {
+        let d = dial_data();
+        self.screen.set_dial(DialInfo {
+            target: d.target,
+            has_room: d.room.is_some(),
+            room: d.room.map(|r| r.0).unwrap_or(0.0),
+            heat_mode: d.heat_mode,
+            heating: d.heating,
+            track_color: color(d.col),
+            state: d.state.into(),
+            state_color: color(d.state_col),
+            flame: d.flame,
+            touched: d.touched,
+            whole: d.whole.into(),
+            rest: d.rest.into(),
+            off_text: t("screen.off").into(),
+            room_text: d.room_text.into(),
+            now_text: d.now_text.into(),
+            next_text: d.next_text.unwrap_or_default().into(),
+            clock: d.clock.unwrap_or_default().into(),
+            wifi_link: d.wifi_link,
+            wifi_bars: d.wifi_bars,
+        });
+        self.screen.set_page(0);
+    }
+
+    fn splash(&self, lit: f32) {
+        let rel = std::fs::read_to_string("/etc/j49-release").unwrap_or_default();
+        let version = rel.lines().find_map(|l| l.strip_prefix("commit=")).map(|v| v.trim().chars().take(8).collect::<String>().to_uppercase()).unwrap_or_default();
+        let flame = SPLASH_STYLES[SPLASH_STYLE.load(std::sync::atomic::Ordering::Relaxed) as usize % SPLASH_STYLES.len()] == "flame";
+        self.screen.set_splash(SplashInfo {
+            progress: if ONCE.load(std::sync::atomic::Ordering::Relaxed) { 1.0 } else { lit / (SPLASH_MS as f32 / 1000.0 * 0.8) },
+            title: SPLASH_TITLE.lock().unwrap().clone().into(),
+            subtitle: t("screen.thermostat").into(),
+            version: version.into(),
+            flame,
+        });
+        self.screen.set_page(4);
+    }
+}
+
+/// One frame is drawn (a screenshot): the start screen is shown finished.
+static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub struct SlintSkin;
+impl Skin for SlintSkin {
+    fn start(&self, once: bool) {
+        ONCE.store(once, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn render(&self, page: usize, lit: f32) -> Option<Fb> {
+        UI.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            let ui = guard.get_or_insert_with(Ui::new);
+            ui.theme();
+            match page {
+                P_DIAL => ui.dial(),
+                P_MENU => ui.list(menu_page()),
+                P_STATUS => ui.list(status_page()),
+                P_SETTINGS => ui.list(settings_page()),
+                P_SPLASH => ui.splash(lit),
+                P_CONFIRM => {
+                    let d = confirm_data()?;
+                    ui.screen.set_confirm(ConfirmInfo {
+                        title: t("screen.web_login").into(),
+                        question: t("screen.is_this_the_code_in_your_browser").into(),
+                        code: d.code.into(),
+                        from_text: format!("{} {}", t("screen.from"), d.ip).into(),
+                        refuse: t("screen.refuse").into(),
+                        allow: t("screen.allow").into(),
+                        hint: t("screen.turn_choose_click_ok").into(),
+                        yes: d.yes,
+                        left_pct: d.left_pct,
+                    });
+                    ui.screen.set_page(2);
+                }
+                P_WIFI => {
+                    let (ssid, ip) = WIFI_SETUP.lock().unwrap().clone().unwrap_or_default();
+                    ui.screen.set_wifi(WifiInfo {
+                        title: t("screen.wifi_setup").into(),
+                        connect_to: t("screen.connect_to").into(),
+                        ssid: ssid.into(),
+                        then_open: t("screen.then_open").into(),
+                        ip: ip.into(),
+                        confirm_here: t("screen.confirm_here").into(),
+                        click: t("screen.click_for_dial").into(),
+                    });
+                    ui.screen.set_page(3);
+                }
+                // the installer's screen and pages of other skins: the program's own frame
+                _ => return None,
+            }
+            ui.win.draw_if_needed(|r| {
+                r.render(&mut ui.buf, W);
+            });
+            Some(Fb { buf: ui.buf.iter().map(|p| 0xFF00_0000 | p.0).collect() })
+        })
+    }
+}
+
+fn main() {
+    run(&SlintSkin);
+}

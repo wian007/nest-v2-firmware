@@ -97,16 +97,17 @@ fn backplate_present() -> bool {
     num(&kv("/run/bpd/pir"), "t").map(|t| unix_now() <= t + 20).unwrap_or(false)
 }
 fn ssh_sessions() -> usize {
-    // the listener is one dropbear; every session is one more
-    let n = std::fs::read_dir("/proc")
+    // dropbear is started per connection by its socket unit ("dropbear -i ..."): every such
+    // process is a session. A dropbear that listens by itself (no -i) is not one.
+    std::fs::read_dir("/proc")
         .map(|d| {
             d.flatten()
                 .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
                 .filter(|e| std::fs::read_to_string(e.path().join("comm")).map(|c| c.trim() == "dropbear").unwrap_or(false))
+                .filter(|e| std::fs::read(e.path().join("cmdline")).map(|c| c.split(|b| *b == 0).any(|a| a == b"-i")).unwrap_or(false))
                 .count()
         })
-        .unwrap_or(0);
-    n.saturating_sub(1)
+        .unwrap_or(0)
 }
 /// MQTT keep-alive of j49-mqtt when a broker is configured.
 fn mqtt_keepalive() -> Option<u64> {

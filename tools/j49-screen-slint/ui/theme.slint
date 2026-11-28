@@ -1,0 +1,76 @@
+// What a theme (tools/themes/*.theme) holds. The program fills it from the theme file.
+export global Theme {
+    in-out property <color> bg: #0a0c10;
+    in-out property <color> surface: #10131a;
+    in-out property <color> surface2: #171b24;
+    in-out property <color> line: #2a3040;
+    in-out property <color> dim: #6b7488;
+    in-out property <color> text: #d6dae3;
+    in-out property <color> strong: #f0f2f6;
+    in-out property <color> accent: #f0b429;
+    in-out property <color> heat: #ff8a3d;
+    in-out property <color> ok: #45c16b;
+    in-out property <color> error: #e5484d;
+    in-out property <color> info: #3dbdc9;
+    // a theme without gradients has the same colour twice
+    in-out property <color> bg2: #0a0c10;
+    in-out property <color> accent2: #f0b429;
+    // style=soft in the theme: raised, rounded shapes with gradients
+    in-out property <bool> soft: false;
+    // the background: one colour, or a gradient from the top to the bottom
+    out property <brush> bg-fill: soft ? @linear-gradient(180deg, bg 0%, bg2 100%) : @linear-gradient(180deg, bg 0%, bg 100%);
+    // a raised surface (a row, a button) and the accent as a gradient
+    out property <brush> raised: soft ? @linear-gradient(145deg, surface.brighter(0.25) 0%, surface.darker(0.15) 100%) : @linear-gradient(145deg, surface 0%, surface 100%);
+    out property <brush> accent-fill: @linear-gradient(145deg, accent 0%, accent2 100%);
+    // thickness of the dial in pixels
+    in-out property <float> dial: 14;
+    // family names of the two fonts of the theme (the numbers; everything else)
+    in-out property <string> display-font: "Orbitron";
+    in-out property <string> text-font: "Rajdhani";
+}
+
+// The dial runs from 45 degrees (bottom left) clockwise over the top to 315 degrees (bottom
+// right). Same geometry as DIAL_A0/DIAL_A1 in tools/j49-screen/src/lib.rs.
+export global Geo {
+    pure function px(a: float, r: float) -> float { return 160 - r * sin(a * 1deg); }
+    pure function py(a: float, r: float) -> float { return 160 + r * cos(a * 1deg); }
+    // an arc of the circle with radius r from angle `from` to `to`, as the commands of a Path
+    public pure function arc(from: float, to: float, r: float) -> string {
+        return "M " + px(from, r) + " " + py(from, r)
+            + " A " + r + " " + r + " 0 " + ((to - from) > 180 ? 1 : 0) + " 1 "
+            + px(to, r) + " " + py(to, r);
+    }
+    // temperature 9..32 -> angle
+    public pure function angle(t: float) -> float {
+        return 45 + (max(9.0, min(32.0, t)) - 9.0) / 23.0 * 270;
+    }
+    public pure function x(a: float, r: float) -> float { return px(a, r); }
+    public pure function y(a: float, r: float) -> float { return py(a, r); }
+}
+
+// An arc on the dial. Slint counts the width of the line in the size of a Path and shrinks the
+// drawing to make room for it; this element is made that much larger, so that the arc lies where
+// Geo.arc says (the same circle as the knob).
+export component ArcPath inherits Rectangle {
+    in property <float> from;
+    in property <float> to;
+    in property <float> radius;
+    // width of the line in pixels
+    in property <float> thick: 14;
+    in property <brush> line-color: white;
+    in property <bool> round: true;
+    width: 320px;
+    height: 320px;
+    Path {
+        x: -thick / 2 * 1px;
+        y: -thick / 2 * 1px;
+        width: (320 + thick) * 1px;
+        height: (320 + thick) * 1px;
+        viewbox-width: 320;
+        viewbox-height: 320;
+        stroke: root.line-color;
+        stroke-width: thick * 1px;
+        stroke-line-cap: round ? LineCap.round : LineCap.butt;
+        commands: Geo.arc(from, to, radius);
+    }
+}

@@ -1,0 +1,96 @@
+// A playground for the theme: the dial on the left, the knobs on the right. Not part of the device.
+//   slint-viewer ui/play.slint --component Play --auto-reload      (see docs/themes.md)
+// or open it in VS Code with the Slint extension, or paste it in https://slint.dev/editor
+// Edit this file or the other files in ui/ and save: the window follows. When a look pleases you,
+// write the colours into a tools/themes/<name>.theme file.
+import { Slider, Switch, ComboBox } from "std-widgets.slint";
+import { DialFace } from "dial.slint";
+import { ListFace } from "list.slint";
+import { Theme } from "theme.slint";
+
+export component Play inherits Window {
+    title: "J49 theme playground";
+    preferred-width: 980px;
+    preferred-height: 340px;
+    background: #1b1e26;
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 14px;
+        DialFace {
+            d: {
+                target: t.value,
+                has-room: true,
+                room: r.value,
+                heat-mode: true,
+                heating: h.checked,
+                track-color: h.checked ? Theme.heat : Theme.accent,
+                state: h.checked ? "HEATING" : "IDLE",
+                state-color: h.checked ? Theme.heat : Theme.ok,
+                flame: h.checked,
+                touched: false,
+                whole: Math.floor(t.value),
+                rest: "." + Math.round((t.value - Math.floor(t.value)) * 10),
+                room-text: Math.round(r.value * 10) / 10,
+                now-text: "NOW 44%",
+                next-text: "22:30  16.0",
+                clock: "16:24",
+                wifi-link: 2,
+                wifi-bars: 2,
+            };
+        }
+        ListFace {
+            d: {
+                title: "MENU",
+                hint: "TURN = MOVE   CLICK = CHOOSE",
+                rows: [
+                    { label: "MODE", value: "HEAT", value-color: Theme.heat, selected: true, editing: false },
+                    { label: "SCHEDULE", value: "ON", value-color: Theme.ok, selected: false, editing: false },
+                    { label: "AWAY", value: "OFF", value-color: Theme.dim, selected: false, editing: false },
+                    { label: "STATUS", value: ">", value-color: Theme.dim, selected: false, editing: false },
+                    { label: "SETTINGS", value: ">", value-color: Theme.dim, selected: false, editing: false },
+                    { label: "BACK", value: "", value-color: Theme.dim, selected: false, editing: false },
+                ],
+            };
+        }
+        VerticalLayout {
+            spacing: 3px;
+            width: 220px;
+            Text { text: "target " + Math.round(t.value * 10) / 10; color: white; }
+            t := Slider { minimum: 9; maximum: 32; value: 20.5; }
+            Text { text: "room " + Math.round(r.value * 10) / 10; color: white; }
+            r := Slider { minimum: 9; maximum: 32; value: 19.4; }
+            h := Switch { text: "heating"; checked: true; }
+            Text { text: "accent colour"; color: white; }
+            Slider { minimum: 0; maximum: 360; value: 43; changed(v) => { Theme.accent = Colors.hsv(v, 0.8, 0.95); } }
+            Text { text: "heat colour"; color: white; }
+            Slider { minimum: 0; maximum: 360; value: 24; changed(v) => { Theme.heat = Colors.hsv(v, 0.76, 1.0); } }
+            Text { text: "room colour"; color: white; }
+            Slider { minimum: 0; maximum: 360; value: 185; changed(v) => { Theme.info = Colors.hsv(v, 0.7, 0.8); } }
+            Text { text: "dial thickness"; color: white; }
+            Slider { minimum: 6; maximum: 30; value: 14; changed(v) => { Theme.dial = v; } }
+            Switch {
+                text: "light theme";
+                toggled => {
+                    Theme.bg = self.checked ? #f2f3f6 : #0a0c10;
+                    Theme.surface = self.checked ? #ffffff : #10131a;
+                    Theme.surface2 = self.checked ? #dfe2e8 : #171b24;
+                    Theme.text = self.checked ? #1c2230 : #d6dae3;
+                    Theme.strong = self.checked ? #05070b : #f0f2f6;
+                }
+            }
+            Text { text: "number font"; color: white; }
+            ComboBox {
+                model: ["Orbitron", "Doto", "Rajdhani", "Roboto", "Inter", "Oxanium", "Chakra Petch", "Saira", "Exo 2"];
+                current-value: "Orbitron";
+                selected(f) => { Theme.display-font = f; }
+            }
+            Text { text: "text font"; color: white; }
+            ComboBox {
+                model: ["Rajdhani", "Roboto", "Inter", "Barlow", "Titillium Web", "Exo 2", "Noto Sans", "Rubik"];
+                current-value: "Rajdhani";
+                selected(f) => { Theme.text-font = f; }
+            }
+        }
+    }
+}

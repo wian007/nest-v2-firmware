@@ -1,0 +1,22 @@
+[package]
+name = "j49-screen-slint"
+version = "0.1.0"
+edition = "2021"
+description = "Thermostat screen for the Nest J49 round panel, drawn with Slint: a skin of j49-screen"
+license = "GPL-3.0-only"
+
+[dependencies]
+j49-screen = { path = "../j49-screen" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-systemfonts", "unstable-fontique-012"] }
+# fontconfig is looked for at run time, not linked: the device is static musl and has no system fonts
+i-slint-common = { version = "=1.19.1", features = ["fontconfig-dlopen"] }
+
+[build-dependencies]
+slint-build = "1.19"
+i-slint-common = { version = "=1.19.1", features = ["fontconfig-dlopen"] }
+
+[profile.release]
+opt-level = "z" # smallest; as fast as 3 on the thermostat (5 % against 6 % of a core, dial lit)
+lto = true
+codegen-units = 1
+panic = "abort"

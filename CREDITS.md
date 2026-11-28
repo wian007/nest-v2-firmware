@@ -24,9 +24,8 @@ This project stands on the work of others. Thank you.
 
 ## Fonts
 
-See [tools/themes/fonts/LICENSES.md](tools/themes/fonts/LICENSES.md): Roboto (Google), Inter
-(The Inter Project Authors), Noto Sans (The Noto Project Authors), Matrix Sans (The Matrix Sans
-Project Authors), and the X Window System "misc-fixed" font in the distribution of Markus Kuhn.
+See [tools/themes/fonts/LICENSES.md](tools/themes/fonts/LICENSES.md): Sora and Outfit (their Project
+Authors, through Google Fonts).
 
 ## Ideas and formats
 

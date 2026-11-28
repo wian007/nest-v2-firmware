@@ -1,0 +1,34 @@
+// The WiFi setup page: j49-wifi opened its access point because there is no network.
+import { Theme } from "theme.slint";
+
+export struct WifiInfo {
+    title: string,
+    connect-to: string,
+    ssid: string,
+    then-open: string,
+    ip: string,
+    confirm-here: string,
+    click: string,
+}
+
+export component WifiFace inherits Rectangle {
+    in property <WifiInfo> d;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+
+    Text { x: 0px; y: 34px; width: 320px; horizontal-alignment: center;
+        text: d.title; color: Theme.accent; font-family: Theme.text-font; font-size: 26px; }
+    Text { x: 0px; y: 86px; width: 320px; horizontal-alignment: center;
+        text: d.connect-to; color: Theme.dim; font-family: Theme.text-font; font-size: 15px; }
+    Text { x: 0px; y: 104px; width: 320px; horizontal-alignment: center;
+        text: d.ssid; color: Theme.strong; font-family: Theme.text-font; font-size: 24px; }
+    Text { x: 0px; y: 152px; width: 320px; horizontal-alignment: center;
+        text: d.then-open; color: Theme.dim; font-family: Theme.text-font; font-size: 15px; }
+    Text { x: 0px; y: 170px; width: 320px; horizontal-alignment: center;
+        text: d.ip; color: Theme.strong; font-family: Theme.text-font; font-size: 24px; }
+    Text { x: 0px; y: 216px; width: 320px; horizontal-alignment: center;
+        text: d.confirm-here; color: Theme.dim; font-family: Theme.text-font; font-size: 15px; }
+    Text { x: 0px; y: 262px; width: 320px; horizontal-alignment: center;
+        text: d.click; color: Theme.dim; font-family: Theme.text-font; font-size: 14px; }
+}

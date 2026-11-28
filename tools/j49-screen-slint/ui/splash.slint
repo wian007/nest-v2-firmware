@@ -1,0 +1,47 @@
+// The start screen: the name, a ring that closes while the program starts, the version.
+import { Theme, ArcPath } from "theme.slint";
+
+export struct SplashInfo {
+    // 0..1
+    progress: float,
+    title: string,
+    subtitle: string,
+    version: string,
+    // true: a flame above a smaller name
+    flame: bool,
+}
+
+export component SplashFace inherits Rectangle {
+    in property <SplashInfo> d;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+    property <float> p: max(0, min(1, d.progress));
+    property <float> ease: 1 - (1 - p) * (1 - p);
+    property <float> fade: min(1, p * 3);
+    property <float> fade2: max(0, min(1, p * 3 - 0.5));
+
+    ArcPath { from: 45; to: 315; radius: 152 - Theme.dial / 2; thick: Theme.dial; line-color: Theme.surface2; }
+    if ease > 0.01 : ArcPath {
+        from: 45; to: 45 + 270 * ease; radius: 152 - Theme.dial / 2; thick: Theme.dial;
+        line-color: Theme.accent.with-alpha(0.35 + 0.65 * ease);
+    }
+    if d.flame : Path {
+        x: 132px; y: 84px; width: 56px; height: 64px; viewbox-width: 14; viewbox-height: 16;
+        fill: Theme.heat.with-alpha(fade);
+        commands: "M 7 0 C 7 5 13 7 13 11 A 6 5 0 0 1 1 11 C 1 7 7 5 7 0 Z";
+    }
+    Text {
+        x: 0px; y: d.flame ? 164px : 96px; width: 320px; horizontal-alignment: center;
+        text: d.title; color: Theme.strong.with-alpha(d.flame ? fade2 : fade);
+        font-family: Theme.text-font; font-size: d.flame ? 30px : 72px;
+    }
+    if !d.flame : Text {
+        x: 0px; y: 186px; width: 320px; horizontal-alignment: center;
+        text: d.subtitle; color: Theme.accent.with-alpha(fade2); font-family: Theme.text-font; font-size: 22px;
+    }
+    Text {
+        x: 0px; y: 228px; width: 320px; horizontal-alignment: center;
+        text: d.version; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+    }
+}

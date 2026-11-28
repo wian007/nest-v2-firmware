@@ -86,12 +86,7 @@ pub const P_SKIN: usize = 16;
 
 pub const UI_FILE: &str = "/var/lib/j49/ui";
 pub const BUILTIN_LANGS: [(&str, &str); 2] = [("en", include_str!("../../lang/en.txt")), ("nl", include_str!("../../lang/nl.txt"))];
-pub const BUILTIN_THEMES: [(&str, &str); 4] = [
-    ("default", include_str!("../../themes/default.theme")),
-    ("home-assistant", include_str!("../../themes/home-assistant.theme")),
-    ("home-assistant-light", include_str!("../../themes/home-assistant-light.theme")),
-    ("light", include_str!("../../themes/light.theme")),
-];
+pub const BUILTIN_THEMES: [(&str, &str); 1] = [("default", include_str!("../../themes/default.theme"))];
 pub type Texts = std::collections::HashMap<&'static str, &'static str>;
 pub static TEXTS: Mutex<Option<(&'static Texts, &'static Texts)>> = Mutex::new(None); // chosen language, English
 pub static UI_LANG: Mutex<String> = Mutex::new(String::new());
@@ -191,10 +186,12 @@ pub fn fmt_clock(h: i32, m: i32) -> String {
 /// The colours of the theme. Used as c::bg(), c::text(), ...
 pub mod c {
     use std::sync::atomic::{AtomicU32, Ordering};
-    pub const KEYS: [&str; 13] = ["bg", "surface", "surface2", "line", "dim", "text", "strong", "accent", "heat", "ok", "error", "info", "black"];
+    pub const KEYS: [&str; 15] = ["bg", "surface", "surface2", "line", "dim", "text", "strong", "accent", "heat", "ok", "error", "info", "black", "bg2", "accent2"];
     #[allow(clippy::declare_interior_mutable_const)]
     pub const Z: AtomicU32 = AtomicU32::new(0xFF00_0000);
-    pub static COLORS: [AtomicU32; 13] = [Z; 13];
+    pub static COLORS: [AtomicU32; 15] = [Z; 15];
+    /// style=soft: raised, rounded shapes with gradients (the Slint screen); else flat
+    pub static SOFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     pub static DIAL: AtomicU32 = AtomicU32::new(14);
     pub fn get(i: usize) -> u32 {
         COLORS[i].load(Ordering::Relaxed)
@@ -212,15 +209,32 @@ pub mod c {
     pub fn error() -> u32 { get(10) }
     pub fn info() -> u32 { get(11) }
     pub fn black() -> u32 { get(12) }
+    /// the colour at the bottom of the background (the same as bg: no gradient)
+    pub fn bg2() -> u32 { get(13) }
+    /// the second colour of the accent gradient (the same as accent: no gradient)
+    pub fn accent2() -> u32 { get(14) }
 }
+/// The two fonts of a theme (Slint screen): file names in themes/fonts/, `font_display=` for the
+/// numbers and the clock, `font_text=` for everything small.
+pub static FONT_DISPLAY: Mutex<String> = Mutex::new(String::new());
+pub static FONT_TEXT: Mutex<String> = Mutex::new(String::new());
 pub fn apply_theme_text(text: &str) {
+    let (mut has_bg2, mut has_accent2, mut soft) = (false, false, false);
     for l in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
         let Some((k, v)) = l.split_once('=') else { continue };
         let (k, v) = (k.trim(), v.trim());
-        if let Some(i) = c::KEYS.iter().position(|n| *n == k) {
+        if k == "style" {
+            soft = v == "soft";
+        } else if let Some(i) = c::KEYS.iter().position(|n| *n == k) {
+            has_bg2 |= k == "bg2";
+            has_accent2 |= k == "accent2";
             if let Ok(rgb) = u32::from_str_radix(v.trim_start_matches('#'), 16) {
                 c::COLORS[i].store(0xFF00_0000 | (rgb & 0x00FF_FFFF), Ordering::Relaxed);
             }
+        } else if k == "font_display" {
+            *FONT_DISPLAY.lock().unwrap() = v.to_string();
+        } else if k == "font_text" {
+            *FONT_TEXT.lock().unwrap() = v.to_string();
         } else if k == "splash_text" || k == "splash" {
             *SPLASH_TITLE.lock().unwrap() = v.to_uppercase().chars().take(8).collect();
         } else if k == "digits" || (k == "font" && v.parse::<u32>().is_ok()) {
@@ -244,6 +258,14 @@ pub fn apply_theme_text(text: &str) {
             }
         }
     }
+    // a theme without a second colour has no gradient; a theme is flat unless it says soft
+    if !has_bg2 {
+        c::COLORS[13].store(c::bg(), Ordering::Relaxed);
+    }
+    if !has_accent2 {
+        c::COLORS[14].store(c::accent(), Ordering::Relaxed);
+    }
+    c::SOFT.store(soft, Ordering::Relaxed);
 }
 pub fn set_theme(name: &str) {
     // the default first, so a theme only has to name what it changes
@@ -523,32 +545,6 @@ impl Fb {
     }
     pub fn text(&mut self, x: i32, y: i32, s: &str, scale: i32, c: u32) {
         let mut cx = x;
-        if let Some(sf) = *SFONT.lock().unwrap() {
-            // a smooth font: blend each pixel by its coverage
-            let glyphs = sf.size(scale);
-            for ch in s.chars() {
-                if let Some(g) = SFont::glyph(glyphs, ch) {
-                    for gy in 0..g.h {
-                        let py = y + g.yoff + gy as i32;
-                        if py < 0 || py >= H as i32 {
-                            continue;
-                        }
-                        for gx in 0..g.w {
-                            let px = cx + g.xoff + gx as i32;
-                            let i = gy * g.w + gx;
-                            let a = (sf.data[g.at + i / 2] >> if i % 2 == 0 { 4 } else { 0 }) & 15;
-                            if a == 0 || px < 0 || px >= W as i32 {
-                                continue;
-                            }
-                            let at = py as usize * W + px as usize;
-                            self.buf[at] = if a == 15 { c } else { blend(self.buf[at], c, a as f32 / 15.0) };
-                        }
-                    }
-                }
-                cx += SFont::advance(glyphs, ch, scale);
-            }
-            return;
-        }
         let font = BIG_FONT.load(Ordering::Relaxed);
         for ch in s.chars() {
             if scale >= 3 && font != 0 {
@@ -560,10 +556,6 @@ impl Fb {
         }
     }
     pub fn text_w(s: &str, scale: i32) -> i32 {
-        if let Some(sf) = *SFONT.lock().unwrap() {
-            let glyphs = sf.size(scale);
-            return s.chars().map(|ch| SFont::advance(glyphs, ch, scale)).sum();
-        }
         s.chars().count() as i32 * 6 * scale - scale
     }
     pub fn text_center(&mut self, cx: i32, y: i32, s: &str, scale: i32, c: u32) {
@@ -676,12 +668,7 @@ pub fn builtin_glyph(ch: char) -> [u8; 7] {
 // in upper case.
 pub type Glyphs = std::collections::HashMap<char, [u8; 7]>;
 pub static FONT: Mutex<Option<&'static Glyphs>> = Mutex::new(None);
-pub const BUILTIN_FONTS: [(&str, &str); 4] = [
-    ("default", include_str!("../../themes/fonts/default.font")),
-    ("plain", include_str!("../../themes/fonts/plain.font")),
-    ("fixed", include_str!("../../themes/fonts/fixed.font")),
-    ("matrix", include_str!("../../themes/fonts/matrix.font")),
-];
+pub const BUILTIN_FONTS: [(&str, &str); 1] = [("default", include_str!("../../themes/fonts/default.font"))];
 pub fn parse_font(text: &str) -> Glyphs {
     let mut out = Glyphs::new();
     let mut lines = text.lines().map(|l| l.trim_end()).filter(|l| !l.starts_with("//") && !l.trim().is_empty());
@@ -713,73 +700,10 @@ pub fn parse_font(text: &str) -> Glyphs {
     }
     out
 }
-// ---- smooth fonts: <name>.sfont, made from a TrueType font by tools/themes/fonts/make-sans.py ----
-// Every character drawn beforehand at the sizes the screen uses, 16 levels of coverage per
-// pixel, with its own width (the 5x7 fonts above have one width for all). The format is at
-// the top of make-sans.py. These files are not built into the program: they are read from
-// the fonts directory.
-pub struct SGlyph {
-    pub w: usize,
-    pub h: usize,
-    pub xoff: i32,
-    pub yoff: i32,
-    pub adv: i32,
-    pub at: usize, // where its pixels start in SFont::data
-}
-pub struct SFont {
-    pub data: Vec<u8>,
-    pub sizes: Vec<(i32, std::collections::HashMap<char, SGlyph>)>, // (height of a capital, glyphs)
-}
-pub static SFONT: Mutex<Option<&'static SFont>> = Mutex::new(None);
-pub fn parse_sfont(data: Vec<u8>) -> Option<SFont> {
-    const MAGIC: &[u8] = b"J49SFONT1\n";
-    if !data.starts_with(MAGIC) {
-        return None;
-    }
-    let mut i = MAGIC.len();
-    let n = *data.get(i)? as usize;
-    i += 1;
-    let mut sizes = Vec::new();
-    for _ in 0..n {
-        let cap = *data.get(i)? as i32;
-        let count = u16::from_le_bytes([*data.get(i + 1)?, *data.get(i + 2)?]) as usize;
-        i += 3;
-        let mut glyphs = std::collections::HashMap::new();
-        for _ in 0..count {
-            let r = data.get(i..i + 9)?;
-            let ch = char::from_u32(u32::from_le_bytes([r[0], r[1], r[2], r[3]]))?;
-            let (w, h) = (r[4] as usize, r[5] as usize);
-            let bytes = (w * h + 1) / 2;
-            data.get(i + 9..i + 9 + bytes)?;
-            glyphs.insert(ch, SGlyph { w, h, xoff: r[6] as i8 as i32, yoff: r[7] as i8 as i32, adv: r[8] as i32, at: i + 9 });
-            i += 9 + bytes;
-        }
-        sizes.push((cap, glyphs));
-    }
-    (!sizes.is_empty()).then_some(SFont { data, sizes })
-}
-impl SFont {
-    /// The glyphs for a text scale: the size whose capital is 7 * scale pixels, or the
-    /// nearest one below it.
-    pub fn size(&self, scale: i32) -> &std::collections::HashMap<char, SGlyph> {
-        let want = 7 * scale;
-        let best = self.sizes.iter().filter(|(cap, _)| *cap <= want).max_by_key(|(cap, _)| *cap).or(self.sizes.first());
-        &best.unwrap().1
-    }
-    /// A character as written; else its capital; else nothing (a gap as wide as a space).
-    pub fn glyph<'a>(glyphs: &'a std::collections::HashMap<char, SGlyph>, ch: char) -> Option<&'a SGlyph> {
-        glyphs.get(&ch).or_else(|| ch.to_uppercase().next().and_then(|u| glyphs.get(&u)))
-    }
-    pub fn advance(glyphs: &std::collections::HashMap<char, SGlyph>, ch: char, scale: i32) -> i32 {
-        Self::glyph(glyphs, ch).or_else(|| glyphs.get(&' ')).map(|g| g.adv).unwrap_or(3 * scale)
-    }
-}
-/// Choose the font of the theme: a smooth font (<name>.sfont) when there is one, else a 5x7
-/// font (<name>.font); a name that does not exist gives the built-in glyphs.
+/// Choose a 5x7 font (<name>.font) for the dot-matrix text of a skin of your own; a name that
+/// does not exist gives the built-in glyphs. (The Slint screen takes its fonts from the theme:
+/// font_display= and font_text=.)
 pub fn set_font(name: &str) {
-    let safe = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    let smooth = data_dirs().iter().filter(|_| safe).find_map(|dir| std::fs::read(format!("{dir}/themes/fonts/{name}.sfont")).ok()).and_then(parse_sfont);
-    *SFONT.lock().unwrap() = smooth.map(|f| &*Box::leak(Box::new(f)));
     let text = find_file("themes/fonts", name, "font", &BUILTIN_FONTS);
     *FONT.lock().unwrap() = text.map(|t| &*Box::leak(Box::new(parse_font(&t)))).filter(|g| !g.is_empty());
 }
@@ -1591,9 +1515,31 @@ pub fn flame_icon(fb: &mut Fb, cx: i32, cy: i32, c: u32) {
         fb.rect(cx - half, cy + dy, half * 2 + 1, 1, c::bg());
     }
 }
-pub fn render_dial() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
+/// Everything the dial shows, worked out from the state: the default screen and a skin both use it.
+pub struct DialData {
+    pub target: f32,
+    pub heat_mode: bool,
+    pub heating: bool,
+    /// the colour of the dial up to the target (accent, heat or dim)
+    pub col: u32,
+    /// the room: (temperature, humidity)
+    pub room: Option<(f32, f32)>,
+    pub state: String,
+    pub state_col: u32,
+    pub flame: bool,
+    /// the target was moved a moment ago
+    pub touched: bool,
+    pub whole: String,
+    pub rest: String,
+    pub room_text: String,
+    pub now_text: String,
+    pub next_text: Option<String>,
+    pub clock: Option<String>,
+    /// WiFi: 0 no link, 2 connected; bars 0..3
+    pub wifi_link: i32,
+    pub wifi_bars: i32,
+}
+pub fn dial_data() -> DialData {
     let v = view();
     let target = if v.away { v.away_temp } else { v.setpoint };
     let heating = v.demand && v.relay;
@@ -1604,71 +1550,52 @@ pub fn render_dial() -> Fb {
     } else {
         c::accent()
     };
-    // the dial: track, the part up to the target, and the room temperature as a tick
-    let r_in = 152.0 - c::DIAL.load(Ordering::Relaxed) as f32;
-    arc(&mut fb, DIAL_A0, DIAL_A1, r_in, 152.0, c::surface2());
-    if v.heat_mode {
-        arc(&mut fb, DIAL_A0, dial_angle(target), r_in, 152.0, blend(c::bg(), col, if heating { 1.0 } else { 0.75 }));
-        let (hx, hy) = dial_point(dial_angle(target), (r_in + 152.0) / 2.0);
-        fb.disc(hx, hy, (152.0 - r_in) / 2.0 + 2.0, c::strong());
-        fb.disc(hx, hy, (152.0 - r_in) / 2.0 - 1.0, col);
-    }
-    if let Some((room, _)) = v.room {
-        let a = dial_angle(room);
-        arc(&mut fb, (a - 0.9).max(DIAL_A0), (a + 0.9).min(DIAL_A1), r_in - 10.0, r_in - 1.0, c::info());
-    }
     // what the heating does
     let wait = format!("{} {}:{:02}", t("screen.wait"), v.wait / 60, v.wait % 60);
-    let (state, scol): (&str, u32) = if !v.backplate {
-        (t("screen.no_backplate"), c::error())
+    let (state, state_col): (String, u32) = if !v.backplate {
+        (t("screen.no_backplate").into(), c::error())
     } else if v.frost {
-        (t("screen.frost_protection"), c::heat())
+        (t("screen.frost_protection").into(), c::heat())
     } else if !v.heat_mode {
-        (t("screen.off"), c::dim())
+        (t("screen.off").into(), c::dim())
     } else if v.room.is_none() {
-        (t("screen.no_temperature"), c::error())
+        (t("screen.no_temperature").into(), c::error())
     } else if heating {
-        (t("screen.heating"), c::heat())
+        (t("screen.heating").into(), c::heat())
     } else if v.demand {
-        (t("screen.calling_for_heat"), c::accent())
+        (t("screen.calling_for_heat").into(), c::accent())
     } else if v.wait > 0 {
-        (wait.as_str(), c::accent())
+        (wait, c::accent())
     } else if v.away {
-        (t("screen.away"), c::info())
+        (t("screen.away").into(), c::info())
     } else {
-        (t("screen.idle"), c::ok())
+        (t("screen.idle").into(), c::ok())
     };
-    fb.text_center(160, 78, state, 1, scol);
-    if heating || v.frost {
-        flame_icon(&mut fb, 160, 62, c::heat());
+    let (whole, rest) = temp_parts(target);
+    let (room_text, now_text) = match v.room {
+        Some((temp, rh)) => (fmt_temp(temp), format!("{} {:.0}%", t("screen.now"), rh)),
+        None => ("--".into(), String::new()),
+    };
+    let link = WIFI_LINK.load(Ordering::Relaxed) as i32;
+    DialData {
+        target,
+        heat_mode: v.heat_mode,
+        heating,
+        col,
+        room: v.room,
+        state,
+        state_col,
+        flame: heating || v.frost,
+        touched: unix_now() <= SP_TOUCHED.load(Ordering::Relaxed) + 3,
+        whole,
+        rest,
+        room_text,
+        now_text,
+        next_text: v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0))),
+        clock: local_now().map(|(_, _, _, h, m)| fmt_clock(h, m)),
+        wifi_link: link,
+        wifi_bars: if link == 2 { WIFI_BARS.load(Ordering::Relaxed) as i32 } else { 0 },
     }
-    // the target, large
-    let touched = unix_now() <= SP_TOUCHED.load(Ordering::Relaxed) + 3;
-    if v.heat_mode {
-        let (whole, rest) = temp_parts(target);
-        let tc = if touched { c::strong() } else { c::text() };
-        fb.text_center(152, 100, &whole, 7, tc);
-        fb.text(152 + Fb::text_w(&whole, 7) / 2 + 8, 100, &rest, 3, tc);
-    } else {
-        fb.text_center(160, 108, t("screen.off"), 6, c::dim());
-    }
-    // the room, smaller
-    match v.room {
-        Some((temp, rh)) => {
-            fb.text_center(160, 172, &fmt_temp(temp), 3, c::info());
-            fb.text_center(160, 200, &format!("{} {:.0}%", t("screen.now"), rh), 1, c::dim());
-        }
-        None => fb.text_center(160, 172, "--", 3, c::dim()),
-    }
-    if let Some((hm, x)) = v.next {
-        fb.text_center(160, 218, &format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0)), 1, c::dim());
-    }
-    // the gap at the bottom: clock and WiFi
-    if let Some((_, _, _, h, m)) = local_now() {
-        fb.text_center(160, 262, &fmt_clock(h, m), 2, c::text());
-    }
-    wifi_icon(&mut fb, 153, 284);
-    fb
 }
 
 /// One row of a list: a label, a value, a highlight when the cursor is on it.
@@ -1689,11 +1616,31 @@ pub fn on_off(on: bool) -> (&'static str, u32) {
         (t("screen.off"), c::dim())
     }
 }
+/// One row of a list page.
+pub struct UiRow {
+    pub label: String,
+    pub value: String,
+    pub color: u32,
+    pub selected: bool,
+    pub editing: bool,
+}
+/// A page that is a list: the menu, the settings, the status.
+pub struct ListPage {
+    pub title: &'static str,
+    pub rows: Vec<UiRow>,
+    pub hint: &'static str,
+    /// the list goes on above / below the rows that are shown
+    pub above: bool,
+    pub below: bool,
+}
+fn ui_rows(rows: &[(&str, &str, u32)], row: u32, edit: bool) -> Vec<UiRow> {
+    rows.iter()
+        .enumerate()
+        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.to_string(), color: *col, selected: i as u32 == row, editing: edit && i as u32 == row })
+        .collect()
+}
 pub const MENU_ROWS: u32 = 6;
-pub fn render_menu() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    fb.text_center(160, 40, t("screen.menu"), 2, c::accent());
+pub fn menu_page() -> ListPage {
     let row = ROW.load(Ordering::Relaxed);
     let heat = HEAT_MODE.load(Ordering::Relaxed);
     let (s, sc) = on_off(SCHEDULE_ON.load(Ordering::Relaxed));
@@ -1706,17 +1653,10 @@ pub fn render_menu() -> Fb {
         (t("screen.settings"), ">", c::dim()),
         (t("screen.back"), "", c::dim()),
     ];
-    for (i, (l, v, col)) in rows.iter().enumerate() {
-        list_row(&mut fb, 72 + i as i32 * 31, l, v, *col, i as u32 == row, false);
-    }
-    fb.text_center(160, 272, t("screen.turn_move_click_choose"), 1, c::dim());
-    fb
+    ListPage { title: t("screen.menu"), rows: ui_rows(&rows, row, false), hint: t("screen.turn_move_click_choose"), above: false, below: false }
 }
 pub const SETTINGS_ROWS: u32 = 8;
-pub fn render_settings() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    fb.text_center(160, 40, t("screen.settings"), 2, c::accent());
+pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
     let (h, hc) = on_off(WIFI_SETUP.lock().unwrap().is_some());
@@ -1733,35 +1673,82 @@ pub fn render_settings() -> Fb {
         (t("screen.restart"), if edit && row == 6 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
-    for (i, (l, v, col)) in rows.iter().enumerate() {
-        list_row(&mut fb, 58 + i as i32 * 26, l, v, *col, i as u32 == row, edit && i as u32 == row);
-    }
-    fb.text_center(160, 272, t("screen.click_change_turn_value"), 1, c::dim());
-    fb
+    ListPage { title: t("screen.settings"), rows: ui_rows(&rows, row, edit), hint: t("screen.click_change_turn_value"), above: false, below: false }
 }
-pub fn render_status() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    fb.text_center(160, 40, t("screen.status"), 2, c::accent());
+/// (free, total) bytes of the file system of `path`.
+pub fn fs_space(path: &str) -> Option<(u64, u64)> {
+    let c = std::ffi::CString::new(path).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some((st.f_bavail as u64 * st.f_frsize as u64, st.f_blocks as u64 * st.f_frsize as u64))
+}
+fn mb(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0).replace('.', t("locale.decimal"))
+}
+/// Every row of the status page: (label, value, colour of the value).
+pub fn status_rows() -> Vec<(&'static str, String, u32)> {
     let ip = iface_ip("wlan0");
     let room = room_temp();
-    let motion = bpd_file("pir", 30).and_then(|m| m.get("motion_t").copied()).map(|t| unix_now() <= t + 30);
+    // movement: any (a weak PIR level), near (a strong one); see bpd NEAR_LEVEL
+    let pir = bpd_file("pir", 30);
+    let recent = |k: &str| pir.as_ref().and_then(|m| m.get(k).copied()).map(|t| unix_now() <= t + 30);
+    let (any, near) = (recent("motion_t"), recent("near_t"));
+    let yes_no = |b: Option<bool>| match b { Some(true) => t("screen.yes").to_string(), Some(false) => t("screen.no").to_string(), None => "--".to_string() };
     let light = bpd_file("als", 30).and_then(|m| m.get("vis").copied());
     let batt = batt_mv().map(|mv| format!("{}.{:02} V", mv / 1000, (mv % 1000) / 10)).unwrap_or_else(|| "--".into());
-    let rows: [(&str, String, u32); 7] = [
+    let kv = |f: &str, k: &str| std::fs::read_to_string(f).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('=')).map(|v| v.trim().to_string())));
+    let mqtt = kv("/run/j49-mqtt.status", "state");
+    let dbm = wifi_dbm();
+    let v = view();
+    let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let mem = meminfo.lines().find_map(|l| l.strip_prefix("MemAvailable:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok());
+    let slot = std::fs::read_to_string("/proc/cmdline")
+        .ok()
+        .and_then(|c| c.split_whitespace().rev().find_map(|w| w.strip_prefix("root=/dev/mtdblock").map(String::from)))
+        .map(|n| match n.as_str() {
+            "6" => "ROOT0".to_string(),
+            "8" => "ROOT1".to_string(),
+            other => format!("MTD{other}"),
+        });
+    let release = std::fs::read_to_string("/etc/j49-release").unwrap_or_default();
+    let commit = release.lines().find_map(|l| l.strip_prefix("commit=")).map(|c| c.trim().chars().take(8).collect::<String>().to_uppercase());
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|k| k.trim().to_string());
+    let dash = || "--".to_string();
+    vec![
         (t("screen.wifi"), ip.clone().unwrap_or_else(|| t("screen.not_connected").into()), if ip.is_some() { c::ok() } else { c::error() }),
+        (t("screen.signal"), dbm.map(|d| format!("{d} DBM")).unwrap_or_else(dash), match dbm { Some(d) if d >= -70 => c::ok(), Some(d) if d >= -80 => c::text(), Some(_) => c::error(), None => c::dim() }),
+        (t("screen.mqtt"), match &mqtt { Some(s) if s == "connected" => t("screen.connected").to_string(), Some(s) => s.to_uppercase(), None => dash() }, match &mqtt { Some(s) if s == "connected" => c::ok(), Some(_) => c::error(), None => c::dim() }),
         (t("screen.backplate"), if bpd_file("pir", 20).is_some() { "OK".into() } else { t("screen.no_data").into() }, if bpd_file("pir", 20).is_some() { c::ok() } else { c::error() }),
-        (t("screen.room"), room.map(|(temp, rh)| format!("{} {}  {:.0}%", fmt_temp(temp), t("locale.unit"), rh)).unwrap_or_else(|| "--".into()), c::text()),
-        (t("screen.motion"), match motion { Some(true) => t("screen.yes").into(), Some(false) => t("screen.no").into(), None => "--".to_string() }, c::text()),
-        (t("screen.light"), light.map(|v| v.to_string()).unwrap_or_else(|| "--".into()), c::text()),
+        (t("screen.room"), room.map(|(temp, rh)| format!("{} {}  {:.0}%", fmt_temp(temp), t("locale.unit"), rh)).unwrap_or_else(dash), c::text()),
+        (t("screen.heat_link"), if v.relay { t("screen.on").to_string() } else { t("screen.off").to_string() }, if v.relay { c::heat() } else { c::dim() }),
+        (t("screen.near"), yes_no(near), if near == Some(true) { c::accent() } else { c::text() }),
+        (t("screen.far"), yes_no(any.zip(near).map(|(a, n)| a && !n)), c::text()),
+        (t("screen.light"), light.map(|v| v.to_string()).unwrap_or_else(dash), c::text()),
         (t("screen.battery"), batt, c::text()),
         (t("screen.uptime"), uptime_str().trim_start_matches("UP ").to_string(), c::text()),
-    ];
-    for (i, (l, v, col)) in rows.iter().enumerate() {
-        list_row(&mut fb, 66 + i as i32 * 28, l, v, *col, false, false);
-    }
-    fb.text_center(160, 272, t("screen.click_back"), 1, c::dim());
-    fb
+        (t("screen.memory"), mem.map(|k| mb(k * 1024)).unwrap_or_else(dash), c::text()),
+        (t("screen.flash"), fs_space("/").map(|(free, _)| mb(free)).unwrap_or_else(dash), c::text()),
+        (t("screen.slot"), slot.unwrap_or_else(dash), c::text()),
+        (t("screen.version"), commit.filter(|c| !c.is_empty()).unwrap_or_else(dash), c::text()),
+        (t("screen.kernel"), kernel.unwrap_or_else(dash), c::text()),
+    ]
+}
+pub fn status_page() -> ListPage {
+    let all = status_rows();
+    let n = all.len();
+    let cur = (ROW.load(Ordering::Relaxed) as usize).min(n.saturating_sub(1));
+    // seven rows at a time, the cursor in the middle where the list allows it
+    const SHOW: usize = 7;
+    let top = cur.saturating_sub(SHOW / 2).min(n.saturating_sub(SHOW));
+    let end = (top + SHOW).min(n);
+    let rows = all[top..end]
+        .iter()
+        .enumerate()
+        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.clone(), color: *col, selected: top + i == cur, editing: false })
+        .collect();
+    ListPage { title: t("screen.status"), rows, hint: t("screen.turn_scroll_click_back"), above: top > 0, below: end < n }
 }
 // ---- WiFi setup: j49-wifi opened its access point because there is no network ----
 /// (name of the access point, address of the page) while it is open.
@@ -1785,76 +1772,19 @@ pub fn spawn_wifi_setup() {
         }
     });
 }
-pub fn render_wifi_setup() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    let (ssid, ip) = WIFI_SETUP.lock().unwrap().clone().unwrap_or_default();
-    fb.text_center(160, 44, t("screen.wifi_setup"), 2, c::accent());
-    fb.text_center(160, 92, t("screen.connect_to"), 1, c::dim());
-    fb.text_center(160, 110, &ssid, 2, c::strong());
-    fb.text_center(160, 158, t("screen.then_open"), 1, c::dim());
-    fb.text_center(160, 176, &ip, 2, c::strong());
-    fb.text_center(160, 222, t("screen.confirm_here"), 1, c::dim());
-    fb.text_center(160, 268, t("screen.click_for_dial"), 1, c::dim());
-    fb
+/// The open web login question: the code, where it came from, the chosen answer, the time left (0..100).
+pub struct ConfirmData {
+    pub code: String,
+    pub ip: String,
+    pub yes: bool,
+    pub left_pct: i32,
 }
-pub fn render_confirm() -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    let Some((code, ip, at)) = CONFIRM.lock().unwrap().clone() else { return fb };
-    let yes = CONFIRM_YES.load(Ordering::Relaxed);
-    fb.text_center(160, 44, t("screen.web_login"), 2, c::accent());
-    fb.text_center(160, 72, t("screen.is_this_the_code_in_your_browser"), 1, c::text());
-    fb.rect(70, 90, 180, 62, c::surface2());
-    fb.text_center(160, 104, &code, 5, c::strong());
-    fb.text_center(160, 164, &format!("{} {ip}", t("screen.from")), 1, c::dim());
-    for (x, label, sel, col) in [(40, t("screen.refuse"), !yes, c::error()), (164, t("screen.allow"), yes, c::ok())] {
-        fb.rect(x, 186, 116, 40, if sel { blend(col, c::black(), 0.55) } else { c::surface2() });
-        if sel {
-            fb.rect(x, 186, 116, 3, col);
-        }
-        fb.text_center(x + 58, 199, label, 2, if sel { c::strong() } else { c::dim() });
-    }
-    fb.text_center(160, 244, t("screen.turn_choose_click_ok"), 1, c::dim());
+pub fn confirm_data() -> Option<ConfirmData> {
+    let (code, ip, at) = CONFIRM.lock().unwrap().clone()?;
     let left = (at + WEB_LOGIN_SECS).saturating_sub(unix_now()) as i32;
-    let w = (left * 120 / WEB_LOGIN_SECS as i32).clamp(0, 120);
-    fb.rect(100, 264, 120, 3, c::line());
-    fb.rect(100, 264, w, 3, c::info());
-    fb
+    Some(ConfirmData { code, ip, yes: CONFIRM_YES.load(Ordering::Relaxed), left_pct: (left * 100 / WEB_LOGIN_SECS as i32).clamp(0, 100) })
 }
 /// The installer's screen (--screen install): phase, progress and the last message.
-/// The start screen: the name, a ring that closes while the program starts, the version.
-/// `progress` runs from 0 to 1.
-pub fn render_splash(progress: f32) -> Fb {
-    let mut fb = Fb::new();
-    fb.fill(c::bg());
-    let p = progress.clamp(0.0, 1.0);
-    let ease = 1.0 - (1.0 - p) * (1.0 - p);
-    let r_in = 152.0 - c::DIAL.load(Ordering::Relaxed) as f32;
-    arc(&mut fb, DIAL_A0, DIAL_A1, r_in, 152.0, c::surface2());
-    arc(&mut fb, DIAL_A0, DIAL_A0 + (DIAL_A1 - DIAL_A0) * ease, r_in, 152.0, blend(c::bg(), c::accent(), 0.35 + 0.65 * ease));
-    let title = SPLASH_TITLE.lock().unwrap().clone();
-    let (fade, fade2) = ((p * 3.0).min(1.0), (p * 3.0 - 0.5).clamp(0.0, 1.0));
-    match SPLASH_STYLES[SPLASH_STYLE.load(Ordering::Relaxed) as usize % SPLASH_STYLES.len()] {
-        "flame" => {
-            let fl = blend(c::bg(), c::heat(), fade);
-            for (dy, half) in [(-7, 0), (-6, 1), (-5, 1), (-4, 2), (-3, 2), (-2, 3), (-1, 4), (0, 4), (1, 4), (2, 4), (3, 3), (4, 2)] {
-                fb.rect(160 - half * 7, 122 + dy * 7, half * 14 + 7, 7, fl);
-            }
-            fb.text_center(160, 186, &title, 3, blend(c::bg(), c::strong(), fade2));
-        }
-        _ => {
-            fb.text_center(160, 112, &title, 7, blend(c::bg(), c::strong(), fade));
-            fb.text_center(160, 186, t("screen.thermostat"), 2, blend(c::bg(), c::accent(), fade2));
-        }
-    }
-    let rel = std::fs::read_to_string("/etc/j49-release").unwrap_or_default();
-    let ver = rel.lines().find_map(|l| l.strip_prefix("commit=")).map(|v| v.trim().chars().take(8).collect::<String>()).unwrap_or_default();
-    if !ver.is_empty() {
-        fb.text_center(160, 232, &ver.to_uppercase(), 1, c::dim());
-    }
-    fb
-}
 pub fn render_install(st: &InstallState) -> Fb {
     let mut fb = Fb::new();
     fb.fill(c::bg());
@@ -2018,14 +1948,20 @@ pub fn click(page: &AtomicUsize) {
                 AWAY.fetch_xor(true, Ordering::Relaxed);
                 save_thermostat();
             }
-            3 => page.store(P_STATUS, Ordering::Relaxed),
+            3 => {
+                ROW.store(0, Ordering::Relaxed);
+                page.store(P_STATUS, Ordering::Relaxed)
+            }
             4 => {
                 ROW.store(0, Ordering::Relaxed);
                 page.store(P_SETTINGS, Ordering::Relaxed);
             }
             _ => page.store(P_DIAL, Ordering::Relaxed),
         },
-        P_STATUS => page.store(P_MENU, Ordering::Relaxed),
+        P_STATUS => {
+            ROW.store(3, Ordering::Relaxed); // the cursor back on "Status" in the menu
+            page.store(P_MENU, Ordering::Relaxed)
+        }
         P_SETTINGS => {
             let edit = EDIT.load(Ordering::Relaxed);
             match row {
@@ -2114,6 +2050,14 @@ pub fn turn(page: &AtomicUsize, step: i32) {
         P_MENU => {
             let old = ROW.load(Ordering::Relaxed) as i32;
             let new = (old + step).clamp(0, MENU_ROWS as i32 - 1);
+            ROW.store(new as u32, Ordering::Relaxed);
+            if new != old {
+                piezo_beep(1300.0, 15);
+            }
+        }
+        P_STATUS => {
+            let old = ROW.load(Ordering::Relaxed) as i32;
+            let new = (old + step).clamp(0, status_rows().len() as i32 - 1);
             ROW.store(new as u32, Ordering::Relaxed);
             if new != old {
                 piezo_beep(1300.0, 15);
@@ -2371,18 +2315,15 @@ pub fn run(the_skin: &'static dyn Skin) {
         }
         let splash = page.load(Ordering::Relaxed) == P_SPLASH;
         let shown = page.load(Ordering::Relaxed);
+        // a skin draws every page but the installer's; a page nobody draws stays dark
         let fb = match skin().render(shown, lit) {
             Some(fb) => fb,
-            None => match shown {
-            P_SPLASH => render_splash(if once { 1.0 } else { started.elapsed().as_millis() as f32 / (SPLASH_MS as f32 * 0.8) }),
-            P_MENU => render_menu(),
-            P_STATUS => render_status(),
-            P_SETTINGS => render_settings(),
-            P_CONFIRM => render_confirm(),
-            P_WIFI => render_wifi_setup(),
-            P_INSTALL => render_install(&read_install_state(&state_path)),
-            _ => render_dial(),
-            },
+            None if shown == P_INSTALL => render_install(&read_install_state(&state_path)),
+            None => {
+                let mut fb = Fb::new();
+                fb.fill(c::bg());
+                fb
+            }
         };
         present(&fb, &mut f, &mut map, len);
         if once {
@@ -2428,24 +2369,6 @@ mod tests {
         assert_eq!(f.len(), 2);
         assert_eq!(f[&'0'][2], 0b10001);
         assert!(f.contains_key(&'\u{e9}'));
-    }
-    #[test]
-    fn smooth_font_file() {
-        // one size (capital 7 px) with "A": 2x2 pixels, coverage 15, 8, 0, 15; and a space
-        let mut f = b"J49SFONT1\n".to_vec();
-        f.extend([1, 7, 2, 0]);
-        f.extend([0x41, 0, 0, 0, 2, 2, 1, 0xff, 4, 0xf8, 0x0f]);
-        f.extend([0x20, 0, 0, 0, 0, 0, 0, 0, 3]);
-        let sf = parse_sfont(f.clone()).unwrap();
-        let g = sf.size(3);
-        let a = SFont::glyph(g, 'a').unwrap(); // lower case falls back to the capital
-        assert_eq!((a.w, a.h, a.xoff, a.yoff, a.adv), (2, 2, 1, -1, 4));
-        assert_eq!(sf.data[a.at], 0xf8);
-        assert_eq!(SFont::advance(g, 'A', 1) + SFont::advance(g, ' ', 1) + SFont::advance(g, '#', 1), 4 + 3 + 3);
-        // a cut-off file and a wrong start are refused
-        f.truncate(f.len() - 12);
-        assert!(parse_sfont(f).is_none());
-        assert!(parse_sfont(b"nope".to_vec()).is_none());
     }
     #[test]
     fn tunes_parse() {

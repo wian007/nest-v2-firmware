@@ -26,12 +26,7 @@ const PAGE: &str = include_str!("page.html");
 // to them or replace them. /var/lib/j49/ui holds the choice: lang=<code>, theme=<name>.
 const UI_FILE: &str = "/var/lib/j49/ui";
 const BUILTIN_LANGS: [(&str, &str); 2] = [("en", include_str!("../../lang/en.txt")), ("nl", include_str!("../../lang/nl.txt"))];
-const BUILTIN_THEMES: [(&str, &str); 4] = [
-    ("default", include_str!("../../themes/default.theme")),
-    ("home-assistant", include_str!("../../themes/home-assistant.theme")),
-    ("home-assistant-light", include_str!("../../themes/home-assistant-light.theme")),
-    ("light", include_str!("../../themes/light.theme")),
-];
+const BUILTIN_THEMES: [(&str, &str); 1] = [("default", include_str!("../../themes/default.theme"))];
 /// The start screens j49-screen can show (its SPLASH_STYLES).
 const SPLASH_STYLES: [&str; 3] = ["name", "flame", "none"];
 const THEME_COLORS: [&str; 12] = ["bg", "surface", "surface2", "line", "dim", "text", "strong", "accent", "heat", "ok", "error", "info"];
@@ -1257,12 +1252,12 @@ mod tests {
             assert!(en.contains_key(format!("web.{key}").as_str()), "no text for {key}");
         }
         let j = ui_json();
-        assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"f0b429\"") && j.contains("\"id\":\"home-assistant\""));
-        assert!(j.contains("\"font\":\"system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif\""), "{j}");
+        assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"ff4d17\"") && j.contains("\"id\":\"default\""));
+        assert!(j.contains("\"font\":\"Outfit, Sora, system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif\""), "{j}");
         assert!(j.contains("\"locale.decimal\":\".\"") && j.contains("\"login\":\"Log in\""));
-        assert!(check_ui("lang=nl\ntheme=light").is_ok());
+        assert!(check_ui("lang=nl\ntheme=default").is_ok());
         assert!(check_ui("splash=flame").is_ok() && check_ui("splash=castle").is_err());
-        assert!(j.contains("\"splash\":\"name\"") && j.contains("\"id\":\"home-assistant-light\""));
+        assert!(j.contains("\"splash\":\"name\"") && j.contains("\"id\":\"default\""));
         assert!(check_ui("lang=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());
     }
     #[test]

@@ -71,7 +71,7 @@ The dispatch goes through an internal event number, not the wire type, so the ty
 read from the code yet. Matched by payload length against our captures (inferred): `0x0004` =
 WIRES (13), `0x0009` = PINS (15, "pin state: 15 values"), `0x000a` = ALS (4), `0x000c` = SENSOR
 (14), `0x0010` = FW_ID (3), `0x0038` = PIR_DATA_2 (35), `0x002f` = END_BUF. `MSG_ACK_SWITCH` = `0x0006` (from the backplate firmware). Unknown: what `0x0005`, `0x0007`, `0x0014`, `0x0017` are (the 1 Hz
-`0x0007` that we show as "motion" may be NEAR_PIR or PIR). `0x000b` is the state frame with the
+`0x0007` that we show as "motion" may be NEAR_PIR or PIR; see "Measured: the PIR level" below). `0x000b` is the state frame with the
 voltages, after the cuckoo-nest wiki: `bpd` writes them to `/run/bpd/power` (the scales were
 not checked against a meter).
 
@@ -242,3 +242,21 @@ Inferred from the above; the order to try it on the test backplate with the Heat
 
 The certain way to fill the unknowns is the capture already planned: stock nlclient behind
 ttyproxy on that backplate while the heat demand is changed (`tools/nlclient-mitm/runnlc.sh`).
+
+## Measured: the PIR level (2026-11-28)
+
+A test on a thermostat (the head unit on the wall, a person at the unit), the frames logged for
+half an hour; `bpd` wrote the latest payload of `0x0007`, `0x0014`, `0x0017` and `0x0005`.
+
+| Frame | What was seen |
+|---|---|
+| `0x0007` (u16) | 0 at rest. A hand waved 20 cm in front of the thermostat: 24, 43, 49, 59. A person walking 2 to 3 m away: 2 to 7. So **one PIR level that is stronger the nearer the movement is**; nothing separates a near and a far sensor. |
+| `0x0014` (u16) | `0000` throughout. |
+| `0x0017` (u16) | `2000` throughout, a few times in half an hour. |
+| `0x0005` (4 bytes) | Bit patterns such as `7c7c0000`, `807f0000`, `e07ffc01`, `f87f0000` that appear with a movement and go back to zero. Runs of ones in 16-bit words. Not decoded. |
+
+`bpd` uses the level: from 2 up is movement (`motion_t` in `/run/bpd/pir`), from 15 up is near
+movement (`near_t`, `NEAR_LEVEL`). j49-mqtt publishes `motion` (any), `motion_near` and `motion_far`
+(movement, but only a weak one); the status page shows near and far. The limit of 15 is between
+what was measured at 20 cm (24 and more) and at 2 m (7 and less); it has not been tried at other
+distances or with other thermostats.

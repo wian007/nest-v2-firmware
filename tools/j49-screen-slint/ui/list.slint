@@ -1,0 +1,74 @@
+// A page that is a list: the menu, the settings, the status.
+import { Theme } from "theme.slint";
+
+export struct RowData {
+    label: string,
+    value: string,
+    value-color: color,
+    selected: bool,
+    editing: bool,
+}
+export struct ListInfo {
+    title: string,
+    hint: string,
+    rows: [RowData],
+    // the list goes on above / below the rows that are shown
+    above: bool,
+    below: bool,
+}
+
+export component ListFace inherits Rectangle {
+    in property <ListInfo> d;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+    property <length> step: min(31px, 204px / max(d.rows.length, 1));
+
+    Text {
+        x: 0px; y: 22px; width: 320px; horizontal-alignment: center;
+        text: d.title; color: Theme.accent; font-family: Theme.text-font; font-size: 24px;
+    }
+    // arrows beside the title when there is more above or below
+    if d.above : Path {
+        x: 60px; y: 30px; width: 14px; height: 9px; viewbox-width: 14; viewbox-height: 9;
+        fill: Theme.accent; commands: "M 7 0 L 14 9 L 0 9 Z";
+    }
+    if d.below : Path {
+        x: 246px; y: 30px; width: 14px; height: 9px; viewbox-width: 14; viewbox-height: 9;
+        fill: Theme.accent; commands: "M 0 0 L 14 0 L 7 9 Z";
+    }
+    for r[i] in d.rows : Rectangle {
+        x: 46px; y: 58px + i * step; width: 228px; height: step - 4px;
+        border-radius: Theme.soft ? 12px : 0px;
+        background: r.selected ? (Theme.soft ? Theme.bg2.darker(0.5) : Theme.surface2) : Theme.raised;
+        // flat: a bar at the left; soft: the row is pressed in. A value that is being changed has
+        // an outline in the heat colour.
+        border-width: r.editing ? 2px : 0px;
+        border-color: Theme.heat;
+        if r.selected && !Theme.soft : Rectangle {
+            x: 0px; width: 3px;
+            background: r.editing ? Theme.heat : Theme.accent;
+        }
+        // label at the left, value at the right
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+                text: r.label; color: r.selected ? Theme.strong : Theme.text; font-family: Theme.text-font; font-size: 16px;
+            }
+            Text {
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                text: r.value; color: r.value-color; font-family: Theme.text-font; font-size: 16px;
+            }
+        }
+    }
+    Text {
+        x: 0px; y: 272px; width: 320px; horizontal-alignment: center;
+        text: d.hint; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+    }
+}

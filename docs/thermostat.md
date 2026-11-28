@@ -108,7 +108,10 @@ A dial like the thermostat card of Home Assistant, on the round panel.
   A press on a dark screen only wakes it.
 - **Menu** (a click on the dial): mode heat/off, schedule on/off, away on/off, status, settings,
   back. The ring moves the cursor, a click changes the value or opens the page.
-- **Status:** WiFi address, backplate, room, motion, light, battery, uptime.
+- **Status:** 14 rows; the ring moves a cursor and the list scrolls (arrows beside the title show
+  that it goes on). WiFi address and signal, MQTT, backplate, room, Heat Link switch, near and far
+  movement, light, battery, uptime, free memory and flash, system slot (`ROOT0` or `ROOT1`),
+  version, kernel.
 - **Settings:** brightness, volume, WiFi on/off, WiFi hotspot on/off (see `j49-wifi` below),
   language (English or Dutch), theme, restart (asks first), back.
 - **Web login:** when a browser asks to log in, the code and the choices REFUSE / ALLOW take over
@@ -139,29 +142,12 @@ Both can be changed under Settings on the device.
   skips it). Which one is a setting, `splash=` in `/var/lib/j49/ui`, chosen on the web page
   under "Device": `name` (the name, a ring that closes and the version), `flame`, or `none`. It follows the colours of the theme; the word on it is `splash_text=` in the theme.
 - **Themes:** one file per theme, `tools/themes/<name>.theme`: the colours as `RRGGBB`, the
-  fonts, and the thickness of the dial.
-- **Fonts** are part of the theme. `font=<name>` names a font file for the screen,
-  `tools/themes/fonts/<name>.font`: text, per glyph a line `glyph <character>` and seven rows of
-  five `#` or `.`. `default.font` holds every glyph of the built-in font (`j49-screen
-  --dump-font` writes it); `plain.font` changes three digits. `matrix.font` is Matrix Sans, a
-  dot-matrix design after LED and LCD displays (capitals, digits, signs); `fixed.font` is the
-  5x7 terminal font of the X Window System, smaller, with lower case and accented letters.
-  `import-font.py` in that directory turns a BDF font, glyphs in C source or a FontForge
-  dot font into a font file; `LICENSES.md` says where each font comes from. `J49_FONT=<name>`
-  tries a font with any theme on a PC.
-- **Smooth fonts.** A font can also be a `<name>.sfont` file: a normal typeface (Roboto, Inter
-  and Noto Sans are there) drawn beforehand at the six text sizes of the screen, with smooth
-  edges and a width per letter. `make-sans.py <font.ttf> <name>.sfont` makes one from any
-  TrueType or OpenType font (it needs Python with Pillow); mind the licence of the font.
-  `font=roboto` in a theme uses it; the two Home Assistant themes do. `digits=` has no effect
-  on a smooth font. They are files only (about 200 kB each), not built into the program: where
-  the file is missing, the built-in font is used. On a PC: `J49_DATA=<the tools directory>`. A font of your own only has to
-  hold the glyphs it changes, and it can add characters the built-in font lacks (accented
-  letters, lower case) for a language that needs them. `digits=` says how large text is drawn
-  from the font: `blocks`, `dots`, `smooth`, `segments` or `thin`. `web_font=` is the font of
-  the web page, a CSS font-family list (fonts the browser has; nothing is downloaded). Your own
-  font files go in `/var/lib/j49/themes/fonts/`. `default`, `home-assistant`, `home-assistant-light` and `light` are there. Your own go in
-  `/var/lib/j49/themes/`; a theme only has to name what differs from the default.
+  thickness of the dial, and two fonts: `font_display=` for the numbers and the clock,
+  `font_text=` for everything else, TrueType files in `tools/themes/fonts/`. `default` is
+  installed in `/usr/share/j49/themes`; your own go in `/var/lib/j49/themes/` (fonts in `/var/lib/j49/themes/fonts/`). A theme only has
+  to name what differs from the default. [docs/themes.md](themes.md) tells how to make one, how to
+  cut a font down, and how to try it on a PC. `web_font=` is the font of the web page, a CSS
+  font-family list (fonts the browser has; nothing is downloaded).
 
 The web page uses the same files: its texts are the `web.*` keys, its colours come from the
 chosen theme, and it has a language and a theme list under "Device". `GET /api/ui` gives the
@@ -291,7 +277,7 @@ threshold.
 | `climate/mode`, `climate/mode/set` | out, in | `off` / `heat` |
 | `climate/setpoint`, `climate/setpoint/set` | out, in | degrees C, rounded to 0.5, 9..32 |
 | `climate/current`, `climate/humidity`, `climate/action` | out | corrected room temperature, RH, `heating`/`idle`/`off` |
-| `relay`, `motion` | out | `ON` / `OFF` |
+| `relay`, `motion`, `motion_near`, `motion_far` | out | `ON` / `OFF`. `motion`: any movement in the last 30 s; `motion_near`: a strong one, close to the thermostat; `motion_far`: a weak one only |
 | `light`, `battery` | out | raw visible-light count, volts |
 | `schedule/enabled`, `schedule/enabled/set` | out, in | `ON` / `OFF` |
 | `schedule/next` | out | `HH:MM temperature` of the next change |
