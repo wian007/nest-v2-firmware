@@ -1036,6 +1036,8 @@ fn handle(mut s: TcpStream) {
         let host = r.headers.get("host").map(|h| h.as_str()).unwrap_or("");
         let query = r.path.split_once('?').map(|x| x.1).unwrap_or("");
         if let Some(to) = portal_redirect(host, path, query, login_state(&token) == "ok", key) {
+            // in the log without the key: what a phone asks tells whether it saw the portal
+            eprintln!("setup access point: {ip} asked {host}{path}, sent to the settings page");
             return respond(&mut s, "302 Found", "text/plain", &format!("Location: {to}\r\n"), "");
         }
     }

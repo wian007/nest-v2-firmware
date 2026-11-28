@@ -75,7 +75,8 @@ Done on a thermostat:
   backplate with a Heat Link: it does switch the heating, but it does not hold out there (see
   the top).
 - The install from the [installer page](docs/install.md) in the browser, on two thermostats,
-  also from Chrome on an Android phone. Putting a backup back was done once.
+  also from Chrome on an Android phone. Putting a backup back was done several times, from a
+  computer and from an Android phone.
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 

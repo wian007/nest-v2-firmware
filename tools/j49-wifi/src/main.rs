@@ -185,7 +185,7 @@ fn dns_answer(q: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
     let a = qtype == 1 && qclass == 1;
     let mut r = Vec::with_capacity(end + 16);
     r.extend_from_slice(&q[..2]);
-    r.extend_from_slice(&[0x84 | (q[2] & 1), 0x00, 0, 1, 0, a as u8, 0, 0, 0, 0]); // answer, authoritative
+    r.extend_from_slice(&[0x84 | (q[2] & 1), 0x80, 0, 1, 0, a as u8, 0, 0, 0, 0]); // answer, authoritative, recursion available
     r.extend_from_slice(&q[12..end]);
     if a {
         // the name of the question (a pointer to it), type A, class IN, 10 seconds, four bytes
@@ -193,6 +193,23 @@ fn dns_answer(q: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
         r.extend_from_slice(&ip);
     }
     Some(r)
+}
+/// The name in a DNS question, with its type, for the log.
+fn dns_name(q: &[u8]) -> String {
+    let mut out = String::new();
+    let mut i = 12;
+    while let Some(&len) = q.get(i) {
+        if len == 0 || len & 0xc0 != 0 || out.len() > 80 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('.');
+        }
+        out.extend(q.get(i + 1..i + 1 + len as usize).unwrap_or(&[]).iter().map(|b| if b.is_ascii_graphic() { *b as char } else { '?' }));
+        i += 1 + len as usize;
+    }
+    let t = q.get(i + 1..i + 3).map(|t| u16::from_be_bytes([t[0], t[1]])).unwrap_or(0);
+    format!("{out} type {t}")
 }
 /// The DNS server of the setup access point: runs only while the access point is open.
 fn dns_server() {
@@ -207,9 +224,18 @@ fn dns_server() {
         let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
         eprintln!("j49-wifi: DNS for the setup access point on {AP_IP}");
         let mut buf = [0u8; 512];
+        // each name once in the log: what a phone asks tells why it does or does not show
+        // "sign in to the network"
+        let mut seen: Vec<String> = Vec::new();
         while std::path::Path::new(&p(AP_NETWORK)).exists() {
             if let Ok((n, from)) = sock.recv_from(&mut buf) {
-                if let Some(r) = dns_answer(&buf[..n], ip) {
+                let answer = dns_answer(&buf[..n], ip);
+                let name = dns_name(&buf[..n]);
+                if seen.len() < 40 && !seen.contains(&name) {
+                    eprintln!("j49-wifi: DNS question from {}: {name}{}", from.ip(), if answer.is_some() { "" } else { " (not answered)" });
+                    seen.push(name);
+                }
+                if let Some(r) = answer {
                     let _ = sock.send_to(&r, from);
                 }
             }
@@ -357,6 +383,7 @@ mod tests {
         let r = dns_answer(&q, [192, 168, 4, 1]).unwrap();
         assert_eq!(&r[..2], &[0x12, 0x34]);
         assert_eq!(r[2] & 0x80, 0x80);
+        assert_eq!(dns_name(&q), "example.com type 1");
         assert_eq!(&r[4..8], &[0, 1, 0, 1]);
         assert_eq!(&r[r.len() - 4..], &[192, 168, 4, 1]);
         // an AAAA question: answered with no record, so the phone goes on with the A record
