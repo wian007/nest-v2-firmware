@@ -95,12 +95,11 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.11.29-pre2`. Its kernel was started on one
-thermostat on 29 November 2026 and updated from there over the network; its programs for
-updates (a trial is confirmed only when the system works) were tried on that thermostat. A
-full install from the installer page with these exact files was not done yet; one with the
-files of the evening before was. Not yet tried on a thermostat: the language chosen on the
-installer page.
+The installer page installs release `v2026.11.29-pre3`. Its kernel was started on one
+thermostat and updated from there over the network; its programs (the faster screen, the wake
+pattern for the key handshake of the access point) ran on that thermostat. A full install from
+the installer page with these exact files was not done yet. Not yet tried on a thermostat: the
+language chosen on the installer page.
 
 An update over the network was done on one thermostat on 28 November 2026: from a build
 of that evening to release `v2026.11.28-pre3`, written into the other slot, started as a trial
