@@ -97,11 +97,11 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.11.28-pre3`. An install from the installer page
-was done on one thermostat on 28 November 2026 with the kernel of this release; the language
-question with its flags, the English entity ids and the WiFi setup page with its QR code were
-tried on that thermostat. Not yet tried on a thermostat: the language chosen on the installer
-page.
+The installer page installs release `v2026.11.29-pre1`. Its kernel was started on one
+thermostat on 29 November 2026 (put there over USB), and the kernel of the release before it
+was written over the network from it. A full install from the installer page with these exact
+files was not done yet; one with the files of the evening before was. Not yet tried on a
+thermostat: the language chosen on the installer page.
 
 An update over the network was done on one thermostat on 28 November 2026: from a build
 of that evening to release `v2026.11.28-pre3`, written into the other slot, started as a trial
@@ -181,7 +181,9 @@ Yocto release: blacksail. Layers: openembedded-core, meta-yocto, meta-openembedd
   notes and is not the way to install now.
 - **Update over the network:** [docs/update.md](docs/update.md). `j49-update` writes a new root
   file system into the other slot and starts it as a trial. Done once on a thermostat
-  (28 November 2026), and so was the fall back to the old system. The kernel is not part of it.
+  (28 November 2026), and so was the fall back to the old system. The kernel is a separate order
+  (`j49-update kernel`), done once on a thermostat on 29 November 2026; it has no fall back,
+  and a thermostat with a kernel from before that day needs USB once.
 - **Update by hand:** [tools/dfu-install/update-from-linux.md](tools/dfu-install/update-from-linux.md).
   The kernel is written over USB, without the ring gesture. A root file system can be written
   to the other slot over WiFi. When the kernel stays the same, the files that differ can be

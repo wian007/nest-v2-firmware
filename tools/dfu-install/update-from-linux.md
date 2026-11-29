@@ -5,8 +5,10 @@ Done on 2026-11-25/26 for the kernel and for a complete root filesystem.
 
 **State on 28 November 2026.**
 
-- The kernel: this page is still the only way. `boot0` is read by U-Boot, and U-Boot and our
-  kernel use different ECC layouts, so `boot0` must be written by U-Boot over USB.
+- The kernel: since 29 November 2026 `j49-update kernel` writes `boot0` over the network, raw,
+  with the ECC bytes U-Boot would write ([docs/update.md](../../docs/update.md), "The kernel").
+  It needs a kernel in which `boot0` is writable (from that day on); for an earlier one this
+  page is the way, once.
 - The root file system: `j49-update` now does over the network what the section "Root
   filesystem" below does by hand ([docs/update.md](../../docs/update.md)). It was done
   once on a thermostat (28 November 2026). The steps by hand below were done on a thermostat too.

@@ -26,13 +26,19 @@
 // "check" only looks and writes /run/j49-update.state; installing is always a separate order
 // (the web page, or "j49-update install" by hand).
 //
-// The kernel is not part of this: it sits in boot0, has no second copy, and is updated over USB.
+// The kernel is a separate order (`kernel`): it sits in boot0, which the boot loader reads, and
+// the boot loader and our kernel use different error correction on the flash memory. So the
+// pages are written raw, with the correction bytes the boot loader would write (see "the
+// kernel" below). There is one copy the boot loader looks at: a power cut while boot0 is
+// written leaves a thermostat that needs USB.
 //
 //   j49-update status                    what runs (version, commit, date), the slot, the repositories
 //   j49-update list                      the versions the repositories offer (/run/j49-update.versions)
 //   j49-update check [--now]             the same, when check=on or with --now; notes the newest
 //   j49-update install [<version>] [--from=<repository>] [--no-reboot]    the newest, or the one named
 //   j49-update install <file|address> <sha256> [--no-reboot]
+//   j49-update kernel [<version>] [--from=<repository>]     the kernel of that release into boot0
+//   j49-update kernel <file|address> <sha256>               (--copy-only: boot1 only, as a try)
 //   j49-update repo add <address> [token] | repo remove <address> | repo reset
 //   j49-update confirm                   make the running slot the active one
 //   j49-update back                      ask for a trial of the other slot as it is
@@ -208,6 +214,7 @@ fn rec_write(r: &Rec) -> Result<(), String> {
 
 // ---- installing ----
 fn die(msg: &str) -> ! {
+    let _ = std::fs::remove_file(p(KERNEL_TMP)); // a downloaded kernel does not stay behind
     eprintln!("j49-update: {msg}");
     let _ = std::fs::write(p(STATE), format!("{}error={msg}\n", std::fs::read_to_string(p(STATE)).unwrap_or_default().lines().filter(|l| !l.starts_with("error=") && !l.starts_with("busy=")).map(|l| format!("{l}\n")).collect::<String>()));
     std::process::exit(1);
@@ -389,6 +396,7 @@ struct Version {
     pre: bool,
     repo: String,
     rootfs: Asset, // the root file system; no address: this release cannot be installed
+    kernel: Asset, // the kernel (uImage-j49-a); no address: the release has none
     sums: Asset,   // SHA256SUMS
     size: u64,
 }
@@ -401,6 +409,7 @@ fn versions_of(repo: &str, text: &str) -> Vec<Version> {
             let asset = |pick: &dyn Fn(&str) -> bool| r.get("assets").arr().iter().find(|a| pick(a.get("name").str())).cloned().unwrap_or(J::Null);
             let fs = asset(&|n| n.ends_with(".rootfs.jffs2"));
             let sums = asset(&|n| n == "SHA256SUMS");
+            let kern = asset(&|n| n == KERNEL_FILE);
             Version {
                 tag: r.get("tag_name").str().chars().filter(|c| c.is_ascii_alphanumeric() || "._-+".contains(*c)).take(60).collect(),
                 date: r.get("published_at").str().chars().take(25).collect(),
@@ -408,6 +417,7 @@ fn versions_of(repo: &str, text: &str) -> Vec<Version> {
                 repo: repo.to_string(),
                 rootfs: Asset { url: Some(fs.get("browser_download_url").str()).filter(|u| is_url(u) && !sums.get("browser_download_url").str().is_empty()).unwrap_or("").to_string(), api: fs.get("url").str().to_string() },
                 sums: Asset { url: sums.get("browser_download_url").str().to_string(), api: sums.get("url").str().to_string() },
+                kernel: Asset { url: Some(kern.get("browser_download_url").str()).filter(|u| is_url(u)).unwrap_or("").to_string(), api: kern.get("url").str().to_string() },
                 size: match fs.get("size") { J::Num(n) => *n as u64, _ => 0 },
             }
         })
@@ -538,6 +548,185 @@ fn keep_files(version: &str, repo: &str, slot: &str) -> Result<(), String> {
     let _ = Command::new("umount").arg(mnt).status();
     if ok { Ok(()) } else { Err("not every file could be copied to scratch".into()) }
 }
+// ---- the kernel ----
+// boot0 is read by U-Boot, with BCH8 error correction computed by the GPMC and checked in
+// software: per 512 bytes 13 bytes of BCH (m = 13, t = 8, the polynomial 0x201b) XORed with a
+// fixed word so that an erased page checks as correct, at byte 2 of the 64 spare bytes of a
+// page, each followed by one unused byte. Our kernel uses BCH4 for its own partitions (jffs2
+// needs spare bytes that BCH8 does not leave), so through the kernel's own correction U-Boot
+// would read only errors. We write the pages raw, with these bytes.
+// Proven on a thermostat on 28 November 2026: all 2423 written pages of a boot0 that U-Boot
+// wrote were reproduced byte for byte, and a raw write to boot1 read back identical.
+const KERNEL_FILE: &str = "uImage-j49-a";
+// where a downloaded kernel waits: on the flash memory (the root file system), not in memory
+const KERNEL_TMP: &str = "/var/lib/j49/update.kernel";
+const KERNEL_MAX: usize = 0x50_0000; // the window U-Boot reads (nandboot in its environment)
+const OOB: usize = 64;
+const BLOCK: usize = 0x2_0000;
+const BCH_G: u128 = 0x115f914e07b0c138741c5c4fb23; // the generator polynomial, degree 104
+const BCH_MASK: [u8; 13] = [0xef, 0x51, 0x2e, 0x09, 0xed, 0x93, 0x9a, 0xc2, 0x97, 0x79, 0xe5, 0x24, 0xb5];
+/// The 13 correction bytes of one sector of 512 bytes, as U-Boot stores them.
+fn bch8(data: &[u8]) -> [u8; 13] {
+    const LOW: u128 = (1u128 << 104) - 1;
+    let mut r: u128 = 0;
+    for &b in data {
+        for i in (0..8).rev() {
+            let fb = ((r >> 103) as u8 ^ (b >> i)) & 1;
+            r = (r << 1) & LOW;
+            if fb != 0 {
+                r ^= BCH_G & LOW;
+            }
+        }
+    }
+    let mut out = [0u8; 13];
+    out.copy_from_slice(&r.to_be_bytes()[3..]);
+    for (o, m) in out.iter_mut().zip(BCH_MASK) {
+        *o ^= m;
+    }
+    out
+}
+/// One page as it lies in the flash memory: 2048 bytes of data and the 64 spare bytes.
+fn raw_page(data: &[u8]) -> Vec<u8> {
+    let mut page = vec![0xffu8; PAGE + OOB];
+    page[..data.len()].copy_from_slice(data);
+    for s in 0..4 {
+        let e = bch8(&page[s * 512..(s + 1) * 512]);
+        page[PAGE + 2 + s * 14..PAGE + 2 + s * 14 + 13].copy_from_slice(&e);
+    }
+    page
+}
+/// Does this partition hold pages with the correction bytes we would write? Looks at the first
+/// block: a thermostat whose boot loader writes something else must not get a kernel this way.
+fn same_ecc(dev: &str) -> Result<usize, String> {
+    let o = Command::new("nanddump").args(["-q", "-n", "-o", "--bb=skipbad", "-l", &BLOCK.to_string(), dev]).output().map_err(|e| format!("nanddump: {e}"))?;
+    let mut seen = 0;
+    for page in o.stdout.chunks_exact(PAGE + OOB) {
+        if page[..PAGE].iter().all(|b| *b == 0xff) {
+            continue;
+        }
+        if raw_page(&page[..PAGE]) != page {
+            return Err("the kernel that is there now has other correction bytes than this program writes".into());
+        }
+        seen += 1;
+    }
+    if seen == 0 {
+        return Err("no kernel found there to compare with".into());
+    }
+    Ok(seen)
+}
+/// Erase the window, write the image raw, read it back raw and compare.
+/// The image is read from its file a page at a time: the thermostat has too little memory to
+/// hold a kernel (5 MB) in it next to everything else (seen: the program was killed).
+fn pages_of(path: &str) -> Result<impl Iterator<Item = Vec<u8>>, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(std::iter::from_fn(move || {
+        let mut page = vec![0u8; PAGE];
+        let mut n = 0;
+        while n < PAGE {
+            match f.read(&mut page[n..]) {
+                Ok(0) | Err(_) => break,
+                Ok(k) => n += k,
+            }
+        }
+        page.truncate(n);
+        (n > 0).then_some(page)
+    }))
+}
+fn write_raw(dev: &str, path: &str, size: usize) -> Result<(), String> {
+    let blocks = KERNEL_MAX / BLOCK;
+    if !Command::new("flash_erase").args(["-q", dev, "0", &blocks.to_string()]).status().map(|s| s.success()).unwrap_or(false) {
+        return Err("could not erase".into());
+    }
+    let mut w = Command::new("nandwrite").args(["-q", "-n", "-o", dev, "-"]).stdin(Stdio::piped()).spawn().map_err(|e| format!("nandwrite: {e}"))?;
+    {
+        let mut sink = w.stdin.take().unwrap();
+        for data in pages_of(path)? {
+            sink.write_all(&raw_page(&data)).map_err(|e| format!("writing the flash memory: {e}"))?;
+        }
+        // nandwrite takes whole blocks from a pipe: fill the last one with empty pages
+        let pages = size.div_ceil(PAGE);
+        for _ in pages..pages.div_ceil(BLOCK / PAGE) * (BLOCK / PAGE) {
+            sink.write_all(&vec![0xffu8; PAGE + OOB]).map_err(|e| format!("writing the flash memory: {e}"))?;
+        }
+    }
+    if !w.wait().map(|s| s.success()).unwrap_or(false) {
+        return Err("nandwrite failed".into());
+    }
+    let len = size.div_ceil(PAGE) * PAGE;
+    let mut d = Command::new("nanddump").args(["-q", "-n", "-o", "--bb=skipbad", "-l", &len.to_string(), dev]).stdout(Stdio::piped()).spawn().map_err(|e| format!("nanddump: {e}"))?;
+    let mut out = d.stdout.take().unwrap();
+    let mut got = vec![0u8; PAGE + OOB];
+    for (i, data) in pages_of(path)?.enumerate() {
+        out.read_exact(&mut got).map_err(|_| format!("read back ended at page {i}"))?;
+        if got != raw_page(&data) {
+            let _ = d.kill();
+            return Err(format!("page {i} reads back different from what was written"));
+        }
+    }
+    let _ = d.wait();
+    Ok(())
+}
+fn writable(n: u32) -> bool {
+    // MTD_WRITEABLE is 0x400 in the flags of the partition
+    std::fs::read_to_string(p(&format!("/sys/class/mtd/mtd{n}/flags"))).ok().and_then(|f| u32::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok()).map(|f| f & 0x400 != 0).unwrap_or(false)
+}
+/// The order `kernel`: a new kernel into boot0. Everything that can be checked is checked
+/// before boot0 is touched; boot1 gets the same kernel first, as a copy on the thermostat.
+fn install_kernel(path: &str, want_sha: &str, copy_only: bool) {
+    let mut h = Sha256::new();
+    let (mut size, mut head) = (0usize, Vec::new());
+    for page in pages_of(path).unwrap_or_else(|e| die(&e)) {
+        if head.is_empty() {
+            head = page[..page.len().min(4)].to_vec();
+        }
+        size += page.len();
+        h.update(&page);
+    }
+    if !h.hex().eq_ignore_ascii_case(want_sha) {
+        die("the kernel is not the one that was announced (SHA-256 differs); nothing was written");
+    }
+    if size < 64 || head != [0x27, 0x05, 0x19, 0x56] {
+        die("this is not a kernel for the boot loader (no uImage header); nothing was written");
+    }
+    if size > KERNEL_MAX {
+        die("the kernel is larger than the window the boot loader reads; nothing was written");
+    }
+    let (n0, _) = mtd("boot0").unwrap_or_else(|| die("no partition boot0"));
+    let boot0 = p(&format!("/dev/mtd{n0}"));
+    if !copy_only && !writable(n0) {
+        die("boot0 is read-only under the kernel that runs now: install a kernel of 29 November 2026 or later over USB once, after that this works");
+    }
+    match same_ecc(&boot0) {
+        Ok(pages) => eprintln!("j49-update: the kernel in boot0 has the correction bytes this program writes ({pages} pages looked at)"),
+        Err(e) => die(&format!("{e}: this thermostat needs USB for its kernel; nothing was written")),
+    }
+    let _ = std::fs::write(p(STATE), "busy=writing the kernel\n");
+    // the copy first: when that does not work, boot0 is still what it was
+    if let Some((n1, size1)) = mtd("boot1").filter(|(n, _)| writable(*n)) {
+        if size1 as usize >= KERNEL_MAX {
+            write_raw(&p(&format!("/dev/mtd{n1}")), path, size).unwrap_or_else(|e| die(&format!("boot1: {e}; boot0 was not touched")));
+            eprintln!("j49-update: kernel written to boot1 and read back");
+        }
+    }
+    if copy_only {
+        // --copy-only: a try that leaves the kernel the boot loader starts alone
+        let _ = std::fs::remove_file(p(STATE));
+        eprintln!("j49-update: boot0 was not touched (--copy-only)");
+        return;
+    }
+    eprintln!("j49-update: writing boot0: do not cut the power now");
+    let mut res = write_raw(&boot0, path, size);
+    if let Err(e) = &res {
+        eprintln!("j49-update: boot0: {e}; once more");
+        res = write_raw(&boot0, path, size);
+    }
+    let _ = std::fs::remove_file(p(STATE));
+    match res {
+        Ok(()) => eprintln!("j49-update: kernel written to boot0 and read back ({size} bytes); it starts at the next restart"),
+        Err(e) => die(&format!("boot0: {e}. DO NOT RESTART: the kernel in boot0 is not good. Run the order again; when that fails too, the thermostat needs the installer page over USB")),
+    }
+}
+
 enum Source<'a> {
     Plain(&'a str),                        // a file, or an https address
     Release(&'a Asset, &'a str, &'a str),  // a file of a release, its repository and token
@@ -676,6 +865,44 @@ fn main() {
             install(Source::Release(&v.rootfs, &v.repo, &token), &v.tag, &sha, Some(v.size).filter(|s| *s > 0), reboot);
         }
         ["install", src, sha] => install(Source::Plain(src), "", sha, std::fs::metadata(src).ok().map(|m| m.len()), reboot),
+        ["kernel", src, sha] => {
+            let copy_only = args.iter().any(|a| a == "--copy-only");
+            if is_url(src) {
+                let mut c = fetch(src, "");
+                c.args(["-o", &p(KERNEL_TMP)]);
+                if !c.status().map(|s| s.success()).unwrap_or(false) {
+                    let _ = std::fs::remove_file(p(KERNEL_TMP));
+                    die("the download broke off");
+                }
+                install_kernel(&p(KERNEL_TMP), sha, copy_only);
+                let _ = std::fs::remove_file(p(KERNEL_TMP));
+            } else {
+                install_kernel(src, sha, copy_only);
+            }
+        }
+        ["kernel"] | ["kernel", _] => {
+            let all = list();
+            let from = args.iter().find_map(|a| a.strip_prefix("--from=")).map(|u| u.trim_end_matches('/').trim_end_matches(".git").to_string());
+            let v = match words.get(1) {
+                Some(tag) => all.iter().find(|v| v.tag == *tag && from.as_ref().map(|f| *f == v.repo).unwrap_or(true)).cloned().unwrap_or_else(|| die(&format!("no version {tag} in the repositories"))),
+                None => newest(&all).map(|x| x.0).unwrap_or_else(|| die("the repositories offer no version")),
+            };
+            if v.kernel.url.is_empty() {
+                die(&format!("version {} has no kernel ({KERNEL_FILE}) attached", v.tag));
+            }
+            let token = token_of(&v.repo);
+            let sums = fetch_asset(&v.sums, &v.repo, &token).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+            let sha = sums.lines().find_map(|l| { let mut w = l.split_whitespace(); let h = w.next()?; (w.next()?.trim_start_matches('*') == KERNEL_FILE).then(|| h.to_string()) }).unwrap_or_else(|| die("SHA256SUMS of that release does not name the kernel"));
+            eprintln!("j49-update: kernel of version {} from {}", v.tag, v.repo);
+            let mut c = fetch_asset(&v.kernel, &v.repo, &token);
+            c.args(["-o", &p(KERNEL_TMP)]);
+            if !c.status().map(|s| s.success()).unwrap_or(false) {
+                let _ = std::fs::remove_file(p(KERNEL_TMP));
+                die("the download broke off");
+            }
+            install_kernel(&p(KERNEL_TMP), &sha, args.iter().any(|a| a == "--copy-only"));
+            let _ = std::fs::remove_file(p(KERNEL_TMP));
+        }
         ["repo", "add", url] | ["repo", "add", url, _] => {
             let url = url.trim_end_matches('/').trim_end_matches(".git").to_string();
             if releases_url(&url).is_none() || !is_url(&url) {
@@ -755,6 +982,25 @@ mod tests {
         assert_eq!((v[1].tag.as_str(), v[1].pre, v[1].rootfs.url.as_str()), ("v1", false, ""));
         assert!(versions_of("x", "not json").is_empty());
         assert!(versions_of("x", "{\"message\":\"Not Found\"}").is_empty());
+    }
+    #[test]
+    fn kernel_pages() {
+        // values that were checked against a boot0 that U-Boot wrote (28 November 2026)
+        let d: Vec<u8> = (0..512u32).map(|i| ((i * 7 + 3) & 255) as u8).collect();
+        let plain = [0x5b, 0x0f, 0xac, 0x81, 0xb9, 0x31, 0xe9, 0x4c, 0xea, 0xad, 0x77, 0x88, 0x0a];
+        let want: Vec<u8> = plain.iter().zip(BCH_MASK).map(|(a, b)| a ^ b).collect();
+        assert_eq!(bch8(&d).to_vec(), want);
+        // an erased sector checks as correct: its bytes are all ff
+        assert_eq!(bch8(&[0xff; 512]), [0xff; 13]);
+        // a page: data, two bytes for the bad block mark, four times 13 bytes and one unused
+        let page = raw_page(&d);
+        assert_eq!(page.len(), 2112);
+        assert_eq!(&page[..512], &d[..]);
+        assert!(page[512..2048].iter().all(|b| *b == 0xff));
+        assert_eq!(&page[2048..2050], &[0xff, 0xff]);
+        assert_eq!(&page[2050..2063], &want[..]);
+        assert_eq!(page[2063], 0xff);
+        assert!(page[2064..].iter().all(|b| *b == 0xff));
     }
     #[test]
     fn record() {

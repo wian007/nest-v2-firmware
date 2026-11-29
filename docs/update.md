@@ -39,11 +39,47 @@ one that runs.
 The record is one line of text: `J49SLOT1 active=<0|1> try=<0|1|-> left=<n> sum=<crc32>`.
 Without a record the kernel command line decides, as before.
 
-**The kernel is not part of this.** It sits in `boot0`, has no second copy, and is updated over
-USB ([updating](../tools/dfu-install/update-from-linux.md)). The reason: U-Boot reads `boot0`,
-and U-Boot and our kernel use different ECC layouts, so what our kernel writes there U-Boot
-cannot read ([flash-layout.md](flash-layout.md)). `boot0` must be written by U-Boot. A release whose system needs a newer
-kernel cannot say so yet.
+## The kernel
+
+The kernel is a separate order, `j49-update kernel [<version>]` (or `kernel <file|address>
+<sha256>`). It is not part of `install`: there is one kernel the boot loader looks at, in
+`boot0`, so this step has no trial and no fall back.
+
+U-Boot reads `boot0`, and U-Boot and our kernel use different error correction on the flash
+memory (U-Boot BCH8, our kernel BCH4, because jffs2 needs spare bytes that BCH8 does not
+leave; [flash-layout.md](flash-layout.md)). What our kernel writes there in its own way,
+U-Boot reads as errors. So `j49-update` writes the pages raw, with the correction bytes U-Boot
+would write: per 512 bytes 13 bytes of BCH (m = 13, t = 8), XORed with a fixed word, at byte 2
+of the 64 spare bytes of a page, each followed by one unused byte.
+
+What it does, in this order:
+
+1. The kernel is downloaded to the flash memory (not into memory: the thermostat has too
+   little) and its SHA-256 is compared with `SHA256SUMS` of the release. It must be a uImage of
+   at most 5 MB.
+2. It looks at the kernel that is in `boot0` now: its pages must have exactly the correction
+   bytes this program would write. If not, the boot loader of this thermostat is another one,
+   and nothing is written.
+3. `boot1` gets the kernel first and is read back. When that fails, `boot0` was not touched.
+4. `boot0` is erased, written and read back, a second time when the first did not read back
+   the same. The new kernel starts at the next restart.
+
+**State (29 November 2026):** done on one thermostat. The correction bytes of a `boot0` that
+U-Boot had written were reproduced exactly (2423 pages). The kernel of release
+`v2026.11.28-pre3` was then written to `boot0` over the network, and the thermostat started
+with it.
+
+**Limits:**
+
+- **A power cut while `boot0` is written** (some seconds) leaves a thermostat that does not
+  start; it then needs the installer page over USB. The copy in `boot1` is not used by the boot
+  loader yet.
+- **It needs a kernel in which `boot0` is writable:** the kernels of 29 November 2026 and
+  later. A thermostat with an earlier kernel gets the new one over USB once (the installer
+  page, or [by hand](../tools/dfu-install/update-from-linux.md)). The order says so and
+  writes nothing.
+- A release whose system needs a newer kernel cannot say so yet: give the two orders yourself,
+  `kernel` first.
 
 ## Versions and repositories
 
@@ -97,5 +133,4 @@ repositories.
 - The image is checked against `SHA256SUMS` of the same release: there is no signature yet, so
   whoever controls the repository controls the update.
 - No update entity in Home Assistant yet.
-- No update of the kernel (see above).
-- It was not run on a thermostat yet.
+- The kernel is a separate order without a fall back (see "The kernel").

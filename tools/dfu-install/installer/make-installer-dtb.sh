@@ -11,7 +11,7 @@
 #      Reserved like ramring, NOT no-map, so /dev/mem read() still works.
 set -euo pipefail
 KSRC="${1:?kernel source}"; KOUT="${2:?kernel out dir (needs scripts/dtc/dtc)}"; OUT="${3:?out.dtb}"
-MODE="${4:-installer}"   # installer: boot0+root0 writable + staging; a-slot: only root0 writable (production kernel booting root0)
+MODE="${4:-installer}"   # installer: boot0+root0 writable + staging; a-slot: boot0+root0 writable (the kernel that is installed)
 DTSDIR="$KSRC/arch/arm/boot/dts/ti/omap"
 DTS="$DTSDIR/omap3-nest-j49.dts"
 [ -f "$DTS" ] || { echo "missing $DTS" >&2; exit 1; }
@@ -21,7 +21,9 @@ python3 -I - "$DTS" "$TMP/inst.dts" "$MODE" <<'PY'
 import re, sys
 s = open(sys.argv[1]).read()
 mode = sys.argv[3]
-for name in (("boot0@400000", "root0@c00000") if mode == "installer" else ("root0@c00000",)):
+# boot0 is writable in both: j49-update writes a new kernel there (raw, with the boot loader's
+# error correction), so that a kernel update does not need USB
+for name in ("boot0@400000", "root0@c00000"):
     s, n = re.subn(r'(%s\s*\{[^}]*?);?\s*read-only;(\s*\};)' % re.escape(name),
                    lambda m: m.group(1) + ';' + m.group(2), s)
     assert n == 1, f"{name}: read-only not found exactly once ({n})"
