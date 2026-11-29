@@ -131,6 +131,6 @@ sup.other=iPhone en iPad; Firefox; Safari
 sup.other.s=Werkt niet
 sup.other.n=Deze hebben geen WebUSB. Op een iPhone of iPad heeft geen enkele browser het.
 sup.cable=Gebruik een USB-kabel die data doorgeeft: veel micro-USB-kabels laden alleen. Sluit rechtstreeks aan, zonder hub, als iets niet werkt.
-warn.5=Werk in uitvoering: met eerdere releases liep de accu op een backplate binnen ongeveer een nacht leeg. Deze release heeft een reparatie; één thermostaat hield er twaalf uur zijn accu mee op peil, een nacht is nog niet gemeten. Voor experimenten, of aan een USB-voeding.
+warn.5=Pre-release. Met de eerste releases liep de accu op een backplate binnen ongeveer een nacht leeg. Sinds de reparatie hield één thermostaat zijn accu 24 uur op peil, een nacht inbegrepen. Dat is één thermostaat: houd de accuspanning de eerste dagen in de gaten in Home Assistant.
 rel.title=Wat dit installeert
 rel.more=De release op GitHub

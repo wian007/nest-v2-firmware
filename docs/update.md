@@ -11,9 +11,15 @@ thermostat started the confirmed system again and the record was clean. **A repo
 was tried on 29 November 2026:** a private repository on a Gitea server was added next to the
 standard one, its release showed in the list with its source, and it was installed from
 there. **Not yet tried on a thermostat:** a new system that does not start at all (tested on a
-PC), and the watchdog as the cause of the restart. **Known limit:** a new
-system confirms itself two minutes after its start whenever it gets that far; it does not look
-whether WiFi and the services work. Before that it was
+PC), and the watchdog as the cause of the restart. **A trial is confirmed only when the system works** (since 29 November 2026): two minutes
+after the start `j49-update confirm` looks whether `bpd`, `j49-screen` and `j49-web` run and
+whether WiFi is connected with an address (when the thermostat should be on a network: WiFi
+on, a network configured, the setup access point not open). The services get three minutes,
+WiFi fifteen, because after a start the WiFi chip can need many minutes
+([sleep-j49.md](sleep-j49.md)); `j49-sleep` does not suspend in that time. When it does not
+work, the thermostat restarts and the system that was confirmed before starts again. Tried on
+a thermostat with a service stopped by hand: not confirmed, restart, the old system ran.
+`j49-update confirm --force` confirms without looking. Before that it was
 tested on a PC, with the real releases on GitHub and stand-ins for the flash tools.
 
 The thermostat can take a new root file system over WiFi, without USB and without the ring

@@ -40,7 +40,9 @@
 //   j49-update kernel [<version>] [--from=<repository>]     the kernel of that release into boot0
 //   j49-update kernel <file|address> <sha256>               (--copy-only: boot1 only, as a try)
 //   j49-update repo add <address> [token] | repo remove <address> | repo reset
-//   j49-update confirm                   make the running slot the active one
+//   j49-update confirm [--force]         make the running slot the active one; a trial only when
+//                                        the services run (within three minutes) and WiFi is
+//                                        connected (within fifteen), else restart
 //   j49-update back                      ask for a trial of the other slot as it is
 //
 // No crates. It uses curl (https), flash_erase, nandwrite and nanddump from the image.
@@ -727,6 +729,40 @@ fn install_kernel(path: &str, want_sha: &str, copy_only: bool) {
     }
 }
 
+// ---- does the system work? (asked before a trial is confirmed) ----
+const HEALTH_ROUNDS: u32 = 9; // with HEALTH_WAIT: three minutes after the first look
+const WIFI_ROUNDS: u32 = 45; // fifteen minutes
+const HEALTH_WAIT: u64 = 20;
+const HEALTH_SERVICES: [&str; 3] = ["bpd", "j49-screen", "j49-web"];
+/// WiFi counts only when the thermostat should be on a network: WiFi is on, a network is
+/// configured and the setup access point is not open. Then wlan0 must be up with an address.
+fn wifi_verdict(off: bool, configured: bool, ap: bool, up: bool, addr: bool) -> Result<(), String> {
+    if off || !configured || ap {
+        return Ok(());
+    }
+    if !up {
+        return Err("WiFi is not connected".into());
+    }
+    if !addr {
+        return Err("WiFi has no address".into());
+    }
+    Ok(())
+}
+/// Err: why not, and whether it is WiFi (which gets more time than the services).
+fn health() -> Result<(), (String, bool)> {
+    for s in HEALTH_SERVICES {
+        if !Command::new("systemctl").args(["is-active", "--quiet", s]).status().map(|x| x.success()).unwrap_or(false) {
+            return Err((format!("the service {s} does not run"), false));
+        }
+    }
+    let off = kv_file("/var/lib/j49-screen/settings").get("wifi").map(|w| w == "0").unwrap_or(false);
+    let configured = std::fs::read_to_string(p("/etc/wpa_supplicant/wpa_supplicant-wlan0.conf")).unwrap_or_default().contains("network={");
+    let ap = kv_file("/run/j49-wifi.state").get("mode").map(|m| m == "ap").unwrap_or(false);
+    let up = std::fs::read_to_string(p("/sys/class/net/wlan0/operstate")).map(|s| s.trim() == "up").unwrap_or(false);
+    let addr = Command::new("ip").args(["-4", "-o", "addr", "show", "dev", "wlan0"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains("inet ")).unwrap_or(false);
+    wifi_verdict(off, configured, ap, up, addr).map_err(|e| (e, true))
+}
+
 enum Source<'a> {
     Plain(&'a str),                        // a file, or an https address
     Release(&'a Asset, &'a str, &'a str),  // a file of a release, its repository and token
@@ -930,7 +966,42 @@ fn main() {
                 Some(r) if r.active == me && r.trial.is_none() => {}
                 // no record and running from root0 is the state of a fresh install: leave it
                 None if me == 0 => {}
-                _ => {
+                rec => {
+                    // A trial is confirmed only when the system works: a system that starts but
+                    // has no WiFi would lock its owner out for good. It gets some minutes; when
+                    // it still does not work, the thermostat restarts, and the first program the
+                    // kernel starts takes the system that was confirmed before.
+                    let trial = rec.as_ref().map(|r| r.trial == Some(me)).unwrap_or(false);
+                    if trial && !args.iter().any(|a| a == "--force") {
+                        // j49-sleep does not suspend while this is written there: a sleep
+                        // without a network restarts the WiFi chip and the wait begins anew
+                        let _ = std::fs::write(p(STATE), "busy=checking the new system\n");
+                        let mut why = String::new();
+                        for round in 0..=WIFI_ROUNDS {
+                            match health() {
+                                Ok(()) => { why.clear(); break; }
+                                Err((e, wifi)) => {
+                                    why = e;
+                                    // the services get three minutes, WiFi fifteen: after a
+                                    // start the chip can need many minutes to get on the network
+                                    if !wifi && round >= HEALTH_ROUNDS {
+                                        break;
+                                    }
+                                }
+                            }
+                            if round < WIFI_ROUNDS {
+                                std::thread::sleep(std::time::Duration::from_secs(HEALTH_WAIT));
+                            }
+                        }
+                        let _ = std::fs::remove_file(p(STATE));
+                        if !why.is_empty() {
+                            eprintln!("j49-update: root{me} is NOT confirmed: {why}. Restarting into the system that was confirmed before");
+                            if root().is_empty() {
+                                let _ = Command::new("systemctl").arg("reboot").status();
+                            }
+                            std::process::exit(1);
+                        }
+                    }
                     rec_write(&Rec { active: me, trial: None, left: 0 }).unwrap_or_else(|e| die(&e));
                     eprintln!("j49-update: root{me} confirmed as the active system");
                 }
@@ -982,6 +1053,17 @@ mod tests {
         assert_eq!((v[1].tag.as_str(), v[1].pre, v[1].rootfs.url.as_str()), ("v1", false, ""));
         assert!(versions_of("x", "not json").is_empty());
         assert!(versions_of("x", "{\"message\":\"Not Found\"}").is_empty());
+    }
+    #[test]
+    fn trial_health() {
+        // (WiFi off, a network configured, access point open, wlan0 up, an address)
+        assert!(wifi_verdict(false, true, false, true, true).is_ok());
+        assert!(wifi_verdict(false, true, false, false, false).is_err());
+        assert!(wifi_verdict(false, true, false, true, false).is_err());
+        // not expected on a network: nothing to hold against it
+        assert!(wifi_verdict(true, true, false, false, false).is_ok());
+        assert!(wifi_verdict(false, false, false, false, false).is_ok());
+        assert!(wifi_verdict(false, true, true, false, false).is_ok());
     }
     #[test]
     fn kernel_pages() {

@@ -154,6 +154,11 @@ fn blocker(c: &Cfg, awake_since: Instant) -> Result<u64, &'static str> {
     if ssh_sessions() > 0 {
         return Err("ssh");
     }
+    // j49-update writes the flash memory, or looks whether a new system works: a sleep in the
+    // middle of that breaks the download, or restarts the WiFi chip it is waiting for
+    if kv("/run/j49-update.state").contains_key("busy") {
+        return Err("update");
+    }
     if std::path::Path::new("/run/j49-web/pending").exists() {
         return Err("login");
     }

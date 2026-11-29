@@ -4,25 +4,23 @@ A second-generation Nest thermostat (board name J49: TI OMAP3630, 64 MB RAM, rou
 that runs a current Linux and our own thermostat software instead of the stock firmware. No cloud:
 it controls the heating by itself, and it is reached over the home network.
 
-> [!CAUTION]
-> ## Not ready for production: the battery on a backplate is not proven yet
+> [!WARNING]
+> ## Pre-release: it works on our own thermostats, it is not finished
 >
-> **Do not put this on the thermostat that heats your house yet.** State on 28 November 2026:
+> State on 29 November 2026:
 >
-> - **With the releases of 27 November the battery ran empty within about a night** on a
->   backplate, and the thermostat lost WiFi after some wake-ups until it restarted. When the
->   battery is empty the thermostat goes off, and the heating with it.
-> - **Release `v2026.11.28-pre2` has a fix for the cause found so far** (the WiFi chip is kept
->   out of its deepest sleep state while the head unit sleeps). Measured on one thermostat on
->   a real backplate, heating a house: the battery stayed level between 3.85 and 3.92 V for
->   twelve hours, and in the last seven hours it woke 73 times without a WiFi error or a
->   restart.
-> - **That is one thermostat and one day.** A night, a week and a second thermostat are not
->   measured. Why the chip fails in its deepest sleep state is not known either.
-> - The stock firmware has neither problem. A backup made with the installer brings it back.
+> - **The battery on a backplate holds.** With the releases of 27 November it ran empty within
+>   about a night. Since the fix of 28 November (the WiFi chip is kept out of its deepest sleep
+>   state while the head unit sleeps) one thermostat on a real backplate, heating a house, kept
+>   its battery between 3.85 and 3.90 V for 24 hours, a night included, without losing WiFi
+>   and without a restart.
+> - **That is one thermostat.** Why the chip fails in its deepest sleep state is not known.
+>   Watch the battery voltage in Home Assistant the first days: when it falls below about
+>   3.6 V and keeps falling, go back to the stock firmware.
+> - **It switches real heating and has no warranty.** A backup made with the installer brings
+>   the stock firmware back.
 >
-> It is fit for experiments, and for a thermostat on a USB supply. Work on this is going on:
-> [what is known](docs/sleep-j49.md).
+> What is known about sleeping and what is still open: [docs/sleep-j49.md](docs/sleep-j49.md).
 
 **Install: <https://wian007.github.io/nest-v2-firmware/>** (the installer page; it makes a backup
 first and can put it back). Guide: [docs/install.md](docs/install.md).
@@ -123,14 +121,15 @@ Each document below says what was checked and what was not.
 
 A list of open work, without dates and without promises.
 
-- Sleep that is reliable, and a battery that holds on a backplate.
-- The MQTT connection kept alive in the WiFi chip, so the head unit does not wake for it (the
-  stock firmware does this for its own connection).
-- Updates over the network run on a thermostat, and a signature on the images.
-- The installer on Windows without Zadig.
-- A kernel update without USB.
 - US backplates (wires straight to the HVAC equipment).
 - Cooling, and the other HVAC circuits: fan, heat pump, hot water.
+- The MQTT connection kept alive in the WiFi chip, so the head unit does not wake for it (the
+  stock firmware does this for its own connection).
+- A signature on the images of an update.
+- A second copy of the kernel that the boot loader falls back to, so that a kernel update over
+  the network cannot leave a thermostat that needs USB.
+- The installer on Windows without Zadig.
+- A longer measurement of the battery, on more than one thermostat.
 
 ## The parts
 

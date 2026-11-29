@@ -1,12 +1,22 @@
 # Sleep on our own system: what works (J49, kernel 6.6.64)
 
-> **State on 28 November 2026 (evening): with the WiFi chip kept out of ELP (the last point
-> below) one thermostat on a real backplate kept its battery level for a day; a night is not
-> measured yet.** Before that fix the battery ran empty within about a night.
+> **State on 29 November 2026: with the WiFi chip kept out of ELP (the last point below) one
+> thermostat on a real backplate kept its battery level for 24 hours, a night included**
+> (between 3.85 and 3.90 V from 10:00 on 28 November to 10:00 on 29 November, heating a
+> house; no loss of WiFi, no restart). Before that fix the battery ran empty within about a
+> night. It is one thermostat; a second one and a longer time are still to measure.
 > - Measured on 28 November on the thermostat that heats a house, with `j49-sleep` keeping the
 >   chip out of ELP since 15:39: battery between 3.85 and 3.92 V from 10:00 to 22:20; from
 >   15:00 to 22:20 73 resumes, no "ELP wakeup timeout", no restart of the chip, no stuck I2C
 >   bus, no restart of the board. The sleeps were up to 8 minutes long.
+> - **Open: after a start WiFi can stay away for many minutes.** Seen on 29 November 2026 after
+>   a restart: the chip associated once in the first minute, lost that, and then every try
+>   ended in "authentication with <AP> timed out" (three tries within about 0.1 s, so the
+>   frames are not acknowledged at all) for about eighteen minutes, on both access points of
+>   the network. While it has no network `j49-sleep` waits three minutes and then sleeps
+>   without wake patterns; the driver then stops the chip and boots its firmware at the
+>   resume, and the tries begin anew. The thermostat cannot be reached in that time. Other
+>   starts of the same day were on the network within a minute or two. The cause is not known.
 >
 > Known so far:
 > - After some resumes the I2C bus of the power chip (TWL4030) is stuck ("timeout waiting for

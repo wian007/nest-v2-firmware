@@ -3,4 +3,6 @@ Description=J49 update: this system came up, make it the active one (j49-update 
 
 [Service]
 Type=oneshot
+# it may look for fifteen minutes whether the system works before it confirms or restarts
+TimeoutStartSec=20min
 ExecStart=/usr/bin/j49-update confirm

@@ -1,6 +1,9 @@
 [Unit]
 Description=J49 update: confirm the running system two minutes after start
 # A new system that does not get this far is not confirmed: the next start is the old one again.
+# One that gets this far is confirmed only when its services run and WiFi is connected
+# (j49-update confirm waits three minutes for the services and fifteen for WiFi, then restarts
+# into the old system).
 
 [Timer]
 OnBootSec=2min
