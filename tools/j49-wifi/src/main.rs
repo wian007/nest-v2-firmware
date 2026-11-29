@@ -294,6 +294,7 @@ fn main() {
         networkctl(&["reconfigure", "wlan0"]);
     }
     write_state("station", "", 0);
+    let mut named = false; // scan_ssid is set on the networks that are configured
     std::thread::spawn(dns_server);
     eprintln!("j49-wifi: watching wlan0; setup access point would be \"{ssid}\"");
     loop {
@@ -324,6 +325,11 @@ fn main() {
         let connected = ap.is_none() && st.get("wpa_state").map(|s| s == "COMPLETED").unwrap_or(false) && st.get("mode").map(|m| m == "station").unwrap_or(true);
         if connected {
             since = Instant::now();
+        }
+        // Networks are looked for by name too (scan_ssid): one that hides its name is found only
+        // so. New networks get this in the file; here it is set for the ones that were there.
+        if !named {
+            named = nets.iter().filter(|n| !n.2).all(|n| wpa(&format!("SET_NETWORK {} scan_ssid 1", n.0)).as_deref() == Some("OK")) && configured > 0;
         }
         let grew = ap.map(|(_, n)| configured > n).unwrap_or(false);
         let want = std::fs::read_to_string(p(WANT)).unwrap_or_default();

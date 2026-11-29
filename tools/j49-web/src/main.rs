@@ -557,7 +557,7 @@ fn wifi_add_text(old: &str, ssid: &str, pass: &str) -> Result<String, String> {
         out.push_str(b);
     }
     let psk = if is_key { pass.to_ascii_lowercase() } else { wpa_psk(pass, ssid) };
-    out.push_str(&format!("network={{\n\tssid={}\n\tpsk={psk}\n\tkey_mgmt=WPA-PSK\n\tpriority={prio}\n}}\n", hex(ssid.as_bytes())));
+    out.push_str(&format!("network={{\n\tssid={}\n\tscan_ssid=1\n\tpsk={psk}\n\tkey_mgmt=WPA-PSK\n\tpriority={prio}\n}}\n", hex(ssid.as_bytes())));
     Ok(out)
 }
 fn wifi_remove_text(old: &str, ssid: &str) -> Result<String, String> {
@@ -615,6 +615,8 @@ fn wifi_add(ssid: &str, pass: &str, switch: bool) -> Result<(), String> {
         format!("SET_NETWORK {id} ssid {}", hex(ssid.as_bytes())),
         format!("SET_NETWORK {id} psk {psk}"),
         format!("SET_NETWORK {id} key_mgmt WPA-PSK"),
+        // look for the network by its name too: a network that hides its name is found only so
+        format!("SET_NETWORK {id} scan_ssid 1"),
         format!("SET_NETWORK {id} priority {prio}"),
         format!("ENABLE_NETWORK {id}"),
     ]
@@ -1311,7 +1313,7 @@ mod tests {
         // the old network is kept untouched, the new one comes after it with a higher priority
         assert!(new.starts_with(old));
         let key = wpa_psk("nieuw wachtwoord", "Guest net");
-        assert!(new.contains(&format!("ssid=4775657374206e6574\n\tpsk={key}\n\tkey_mgmt=WPA-PSK\n\tpriority=1\n")));
+        assert!(new.contains(&format!("ssid=4775657374206e6574\n\tscan_ssid=1\n\tpsk={key}\n\tkey_mgmt=WPA-PSK\n\tpriority=1\n")));
         assert!(!new.contains("nieuw wachtwoord")); // the readable password is not stored
         let (head, blocks) = wifi_split(&new);
         assert_eq!(head, "ctrl_interface=/run/wpa_supplicant\ncountry=NL\n");

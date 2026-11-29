@@ -836,7 +836,13 @@ fn install(source: Source, version: &str, want_sha: &str, want_size: Option<u64>
     }
 }
 
+extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+}
 fn main() {
+    // `j49-update status | head -1`: end quietly when the reader has enough (the default of a
+    // Rust program is to ignore SIGPIPE and then to stop with a panic at the next print)
+    unsafe { signal(13, 0) };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let reboot = !args.iter().any(|a| a == "--no-reboot");
     let words: Vec<&str> = args.iter().map(|s| s.as_str()).filter(|a| !a.starts_with("--")).collect();
