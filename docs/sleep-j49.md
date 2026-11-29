@@ -30,8 +30,13 @@
 >   same moment: "WPA: group key handshake failed (RSN) after 4 tries", then a
 >   disconnect. An access point gives a new group key now and then (once a day with common
 >   settings) and every station must confirm it within some seconds. Since that day
->   `j49-sleep` always sets a wake pattern for these frames (EAPOL, ethertype 0x888e). Not
->   yet seen at work: whether the chip matches it and the head unit answers in time.
+>   `j49-sleep` always sets a wake pattern for these frames (EAPOL, ethertype 0x888e).
+>   **Tried the same day:** with a new group key every two minutes for ten minutes, both
+>   thermostats confirmed each of the five within a second ("group key handshake completed").
+> - **A restart of the access point's network throws a sleeping thermostat off**, and it gets
+>   back only when it wakes and then has to connect again: after one such restart on
+>   29 November 2026 one thermostat was back after 8 minutes, the other after 20. Change the
+>   access points in one go, or while the thermostats are awake.
 >
 > Known so far:
 > - After some resumes the I2C bus of the power chip (TWL4030) is stuck ("timeout waiting for
