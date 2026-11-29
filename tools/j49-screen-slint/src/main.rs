@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 slint::include_modules!();
+mod ring;
 
 // The fonts that are always there, so the screen has text even when no font file is installed.
 const FALLBACK_DISPLAY: &[u8] = include_bytes!("../../themes/fonts/sora.ttf");
@@ -16,6 +17,7 @@ const FALLBACK_TEXT: &[u8] = include_bytes!("../../themes/fonts/outfit.ttf");
 
 /// XRGB8888, the format of /dev/fb0 on the panel (and of `Fb`).
 #[derive(Clone, Copy, Default)]
+#[repr(transparent)]
 struct Xrgb(u32);
 impl TargetPixel for Xrgb {
     fn blend(&mut self, c: PremultipliedRgbaColor) {
@@ -43,6 +45,11 @@ struct Ui {
     applied: String,
     display_family: String,
     text_family: String,
+    /// The rows of the list pages, kept: a row that did not change is not drawn again
+    list_rows: Rc<slint::VecModel<RowData>>,
+    /// the ring of the dial, drawn by the program (ring.rs); Some on the dial page
+    ring: Option<ring::Ring>,
+    ring_state: Option<ring::RingState>,
 }
 thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
 
@@ -72,14 +79,16 @@ fn font_file(name: &str) -> Option<Vec<u8>> {
 
 impl Ui {
     fn new() -> Ui {
-        let win = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        // ReusedBuffer: only what changed is drawn again (the panel buffer is kept between
+        // frames). With NewBuffer every frame drew the whole screen: 35 to 90 ms on the J49.
+        let win = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
         slint::platform::set_platform(Box::new(Win(win.clone()))).expect("platform");
         win.set_size(slint::PhysicalSize::new(320, 320));
         let display_family = register(FALLBACK_DISPLAY.to_vec()).unwrap_or_default();
         let text_family = register(FALLBACK_TEXT.to_vec()).unwrap_or_default();
         let screen = Screen::new().expect("screen");
         screen.show().expect("show");
-        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family }
+        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family, list_rows: Rc::new(slint::VecModel::default()), ring: None, ring_state: None }
     }
 
     /// Colours, dial thickness and fonts of the theme, when the theme has changed.
@@ -122,12 +131,35 @@ impl Ui {
             .into_iter()
             .map(|r| RowData { label: r.label.into(), value: r.value.into(), value_color: color(r.color), selected: r.selected, editing: r.editing })
             .collect();
-        self.screen.set_list(ListInfo { title: p.title.into(), hint: p.hint.into(), rows: Rc::new(slint::VecModel::from(rows)).into(), above: p.above, below: p.below });
+        // the same model, changed row by row: a new model every frame made the whole list new
+        use slint::Model;
+        if self.list_rows.row_count() == rows.len() {
+            for (i, r) in rows.into_iter().enumerate() {
+                if self.list_rows.row_data(i).as_ref() != Some(&r) {
+                    self.list_rows.set_row_data(i, r);
+                }
+            }
+        } else {
+            self.list_rows.set_vec(rows);
+        }
+        self.screen.set_list(ListInfo { title: p.title.into(), hint: p.hint.into(), rows: self.list_rows.clone().into(), above: p.above, below: p.below });
         self.screen.set_page(1);
     }
 
-    fn dial(&self) {
+    fn dial(&mut self) {
         let d = dial_data();
+        let o = std::sync::atomic::Ordering::Relaxed;
+        self.ring_state = Some(ring::RingState {
+            target_angle: dial_angle(d.target),
+            heat_mode: d.heat_mode,
+            heating: d.heating,
+            track: d.col,
+            surface2: c::surface2(),
+            strong: c::strong(),
+            bg: c::bg(),
+            bg2: c::bg2(),
+            soft: c::SOFT.load(o),
+        });
         self.screen.set_dial(DialInfo {
             target: d.target,
             has_room: d.room.is_some(),
@@ -239,6 +271,8 @@ impl Skin for SlintSkin {
         ONCE.store(once, std::sync::atomic::Ordering::Relaxed);
     }
     fn render(&self, page: usize, lit: f32) -> Option<Fb> {
+        // the clock of Slint's animations (the ring that follows the target) moves with the frames
+        slint::platform::update_timers_and_animations();
         UI.with(|cell| {
             let mut guard = cell.borrow_mut();
             let ui = guard.get_or_insert_with(Ui::new);
@@ -296,6 +330,18 @@ impl Skin for SlintSkin {
             ui.win.draw_if_needed(|r| {
                 r.render(&mut ui.buf, W);
             });
+            // the ring of the dial, over what Slint drew (ring.rs)
+            if page == P_DIAL {
+                let dial = c::DIAL.load(std::sync::atomic::Ordering::Relaxed);
+                if ui.ring.as_ref().map(|r| r.dial() != dial).unwrap_or(true) {
+                    ui.ring = Some(ring::Ring::new(dial));
+                }
+                if let (Some(r), Some(st)) = (ui.ring.as_mut(), ui.ring_state.as_ref()) {
+                    // Xrgb is a u32 (repr transparent)
+                    let frame = unsafe { std::slice::from_raw_parts_mut(ui.buf.as_mut_ptr() as *mut u32, ui.buf.len()) };
+                    r.draw(frame, st);
+                }
+            }
             Some(Fb { buf: ui.buf.iter().map(|p| 0xFF00_0000 | p.0).collect() })
         })
     }

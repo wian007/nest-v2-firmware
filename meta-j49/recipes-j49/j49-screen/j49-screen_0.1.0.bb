@@ -21,6 +21,7 @@ SRC_URI = "file://j49-screen/Cargo.toml \
            file://j49-screen-slint/Cargo.lock \
            file://j49-screen-slint/build.rs \
            file://j49-screen-slint/src/main.rs \
+           file://j49-screen-slint/src/ring.rs \
            file://j49-screen-slint/src/logo.bin \
            file://j49-screen-slint/src/flag-en.rgba \
            file://j49-screen-slint/src/flag-nl.rgba \

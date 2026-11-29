@@ -47,24 +47,10 @@ export component DialFace inherits Rectangle {
         x: 41px; y: 41px; width: 238px; height: 238px; border-radius: 119px;
         background: @linear-gradient(145deg, Theme.surface.brighter(0.15) 0%, Theme.surface.darker(0.1) 45%, Theme.bg2.darker(0.35) 100%);
     }
-    // the track, the part up to the target, the knob, the room temperature as a tick
-    ArcPath { from: 45; to: 315; radius: r-mid; thick: Theme.dial; line-color: Theme.surface2; }
-    if d.heat-mode : ArcPath {
-        from: 45; to: Geo.angle(d.target); radius: r-mid; thick: Theme.dial;
-        line-color: d.heating ? d.track-color : d.track-color.with-alpha(0.75);
-    }
-    if d.heat-mode : Rectangle {
-        width: knob; height: knob;
-        x: Geo.x(Geo.angle(d.target), r-mid) * 1px - knob / 2;
-        y: Geo.y(Geo.angle(d.target), r-mid) * 1px - knob / 2;
-        border-radius: knob / 2;
-        background: Theme.strong;
-        Rectangle {
-            width: knob - 6px; height: knob - 6px;
-            border-radius: self.width / 2;
-            background: d.track-color;
-        }
-    }
+    // The track, the part up to the target and the knob are drawn by the program over this
+    // page (ring.rs): as a Path every step of the ring drew the whole circle again (about
+    // 100 ms a frame on the J49) and the ring lagged behind the finger.
+    // The room temperature as a tick:
     if d.has-room : ArcPath {
         from: Geo.angle(d.room) - 0.9; to: Geo.angle(d.room) + 0.9; radius: r-out - Theme.dial - 5.5;
         thick: 9; line-color: Theme.info; round: false;

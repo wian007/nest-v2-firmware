@@ -940,7 +940,8 @@ pub fn spawn_web_confirm() {
                 piezo_beep(1800.0, 60);
                 piezo_beep(2400.0, 90);
             }
-            WAKE.fetch_add(1, Ordering::Relaxed); // stay lit while the question is open
+            WAKE.fetch_add(1, Ordering::Relaxed);
+                wake_frame(); // stay lit while the question is open
         } else if c.take().is_some() {
             // withdrawn, timed out or answered: back to the dial
             WANT_HOME.store(true, Ordering::Relaxed);
@@ -1226,6 +1227,7 @@ pub fn spawn_motion_wake() {
                 // the first reading after start only sets the baseline
                 if seen != 0 {
                     WAKE.fetch_add(1, Ordering::Relaxed);
+                wake_frame();
                 }
                 seen = mt;
             }
@@ -1799,6 +1801,7 @@ pub fn spawn_wifi_setup() {
                 // light the panel once and show the page again
                 WIFI_SETUP_SEEN.store(false, Ordering::Relaxed);
                 WAKE.fetch_add(1, Ordering::Relaxed);
+                wake_frame();
             }
             *g = now;
         }
@@ -1933,6 +1936,7 @@ pub fn spawn_control() {
                         play_tune(t);
                     } else if line.trim() == "wake" {
                         WAKE.fetch_add(1, Ordering::Relaxed);
+                wake_frame();
                     } else if line.trim() == "sleep" {
                         SLEEP_NOW.store(true, Ordering::Relaxed);
                     } else if let Some(n) = line.strip_prefix("page ") {
@@ -1940,6 +1944,7 @@ pub fn spawn_control() {
                             if n <= 2 || n == 4 || n as usize >= P_SKIN {
                                 PAGE_REQ.store(n, Ordering::Relaxed);
                                 WAKE.fetch_add(1, Ordering::Relaxed);
+                wake_frame();
                             }
                         }
                     }
@@ -2148,6 +2153,19 @@ pub fn input_dev(n: u32) -> String {
         Err(_) => format!("/dev/input/event{n}"),
     }
 }
+/// The frame loop sleeps between frames (slowly when nobody is at the ring). Input wakes it at
+/// once: before this the first turn after a pause waited up to half a second for the next frame.
+pub static FRAME_WAKE: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+pub fn wake_frame() {
+    *FRAME_WAKE.0.lock().unwrap() = true;
+    FRAME_WAKE.1.notify_all();
+}
+/// Sleep at most `d`, less when input comes.
+fn frame_sleep(d: Duration) {
+    let g = FRAME_WAKE.0.lock().unwrap();
+    let (mut g, _) = FRAME_WAKE.1.wait_timeout_while(g, d, |woken| !*woken).unwrap();
+    *g = false;
+}
 pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
     // the ring's click: EV_KEY KEY_POWER on event0
     {
@@ -2166,6 +2184,7 @@ pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
                         if !was_asleep {
                             click(&page);
                         }
+                        wake_frame();
                     }
                 }
             }
@@ -2215,6 +2234,7 @@ pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
                         acc -= dir * ROT_PER_STEP;
                         turn(&page, -dir);
                     }
+                    wake_frame();
                 }
                 return;
             }
@@ -2308,6 +2328,8 @@ pub fn run(the_skin: &'static dyn Skin) {
     let mut last_active = std::time::Instant::now();
     let mut idle = false;
     let (mut lit, mut prev) = (0f32, std::time::Instant::now()); // seconds lit, for animation
+    let timing = std::env::var("J49_TIMING").is_ok();
+    let (mut t_n, mut t_sum, mut t_max, mut t_last) = (0u32, Duration::ZERO, Duration::ZERO, std::time::Instant::now());
     loop {
         let f0 = std::time::Instant::now();
         let a = activity.load(Ordering::Relaxed).wrapping_add(WAKE.load(Ordering::Relaxed));
@@ -2334,7 +2356,7 @@ pub fn run(the_skin: &'static dyn Skin) {
             EDIT.store(false, Ordering::Relaxed);
         }
         if idle {
-            std::thread::sleep(Duration::from_millis(150));
+            frame_sleep(Duration::from_millis(150));
             prev = std::time::Instant::now(); // the animation does not jump over the sleep
             continue;
         }
@@ -2394,10 +2416,22 @@ pub fn run(the_skin: &'static dyn Skin) {
         let busy = splash || last_active.elapsed() < Duration::from_secs(3);
         let budget = match skin().fps(shown) {
             Some(fps) => Duration::from_micros(1_000_000 / fps.max(1) as u64),
-            None => Duration::from_millis(if busy { 50 } else if external_power() { 250 } else { 500 }),
+            // 40 frames a second while somebody turns the ring (a frame takes about 10 ms to draw)
+            None => Duration::from_millis(if busy { 25 } else if external_power() { 250 } else { 500 }),
         };
+        // J49_TIMING=1: how long a frame takes to draw and to put on the panel, every 5 s
+        if timing {
+            let took = f0.elapsed();
+            t_n += 1;
+            t_sum += took;
+            t_max = t_max.max(took);
+            if t_last.elapsed() >= Duration::from_secs(5) {
+                eprintln!("j49-screen: {t_n} frames, {:.1} ms on average, {:.1} ms at most (page {shown})", t_sum.as_secs_f32() * 1000.0 / t_n as f32, t_max.as_secs_f32() * 1000.0);
+                (t_n, t_sum, t_max, t_last) = (0, Duration::ZERO, Duration::ZERO, std::time::Instant::now());
+            }
+        }
         if let Some(rem) = budget.checked_sub(f0.elapsed()) {
-            std::thread::sleep(rem);
+            frame_sleep(rem);
         }
     }
 }
@@ -2610,7 +2644,7 @@ pub mod qr {
         let n = 17 + 4 * ver;
         let mut m = vec![false; n * n];
         let mut fixed = vec![false; n * n];
-        let mut set = |x: usize, y: usize, dark: bool, m: &mut Vec<bool>, fixed: &mut Vec<bool>| {
+        let set = |x: usize, y: usize, dark: bool, m: &mut Vec<bool>, fixed: &mut Vec<bool>| {
             m[y * n + x] = dark;
             fixed[y * n + x] = true;
         };
