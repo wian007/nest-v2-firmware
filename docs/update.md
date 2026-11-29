@@ -7,9 +7,11 @@ into it as a trial and confirmed it two minutes later ("root1 confirmed as the a
 The language, the thermostat settings and the WiFi network were carried over, and MQTT
 connected again. **The fall back was tried there too:** a trial of the other slot was asked for and that system
 was kept from confirming itself; it came up as the trial, and at the next restart the
-thermostat started the confirmed system again and the record was clean. **Not yet tried on a
-thermostat:** a new system that does not start at all (tested on a PC), an update with a
-repository of your own, and the watchdog as the cause of the restart. **Known limit:** a new
+thermostat started the confirmed system again and the record was clean. **A repository of your own with a token
+was tried on 29 November 2026:** a private repository on a Gitea server was added next to the
+standard one, its release showed in the list with its source, and it was installed from
+there. **Not yet tried on a thermostat:** a new system that does not start at all (tested on a
+PC), and the watchdog as the cause of the restart. **Known limit:** a new
 system confirms itself two minutes after its start whenever it gets that far; it does not look
 whether WiFi and the services work. Before that it was
 tested on a PC, with the real releases on GitHub and stand-ins for the flash tools.
