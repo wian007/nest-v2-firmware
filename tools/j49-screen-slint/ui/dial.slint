@@ -25,9 +25,16 @@ export struct DialInfo {
 
 export component DialFace inherits Rectangle {
     in property <DialInfo> d;
+    // The background with the disc, made once per theme by drawing this page with `capture`
+    // and nothing on it (main.rs). Drawn as an image it costs a copy; as the three gradients
+    // below, every new number redrew them behind it (100 to 250 ms a step on the J49).
+    in property <image> disc;
+    in property <bool> capture;
+    property <bool> cached: disc.width > 0 && !capture;
     width: 320px;
     height: 320px;
     background: Theme.bg-fill;
+    if cached : Image { x: 0; y: 0; width: 320px; height: 320px; source: disc; }
 
     property <float> r-out: 152;
     property <float> r-mid: r-out - Theme.dial / 2;
@@ -35,15 +42,15 @@ export component DialFace inherits Rectangle {
 
     // soft: a raised disc inside the dial: a shadow to the bottom right, a rim that is light at the
     // top left and dark at the bottom right (the bevel), then the face of the disc
-    if Theme.soft : Rectangle {
+    if Theme.soft && !cached : Rectangle {
         x: 41px; y: 42px; width: 244px; height: 244px; border-radius: 122px;
         background: @linear-gradient(145deg, Theme.bg2.darker(0.3) 0%, Theme.bg2.darker(0.9) 100%);
     }
-    if Theme.soft : Rectangle {
+    if Theme.soft && !cached : Rectangle {
         x: 38px; y: 38px; width: 244px; height: 244px; border-radius: 122px;
         background: @linear-gradient(145deg, Theme.surface.brighter(0.8) 0%, Theme.surface 35%, Theme.bg2.darker(0.8) 100%);
     }
-    if Theme.soft : Rectangle {
+    if Theme.soft && !cached : Rectangle {
         x: 41px; y: 41px; width: 238px; height: 238px; border-radius: 119px;
         background: @linear-gradient(145deg, Theme.surface.brighter(0.15) 0%, Theme.surface.darker(0.1) 45%, Theme.bg2.darker(0.35) 100%);
     }
@@ -101,6 +108,7 @@ export component DialFace inherits Rectangle {
         text: d.clock; color: Theme.text; font-family: Theme.display-font; font-size: 20px;
     }
     for k in 3 : Rectangle {
+        visible: !root.capture;
         width: 4px;
         height: (5 + k * 4) * 1px;
         x: (150 + k * 7) * 1px;

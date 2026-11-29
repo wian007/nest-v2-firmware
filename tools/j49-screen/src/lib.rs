@@ -307,18 +307,14 @@ pub fn load_ui() {
 }
 /// Write lang= and theme=, keep whatever else is in the file.
 pub fn save_ui() {
-    let old = std::fs::read_to_string(UI_FILE).unwrap_or_default();
+    let old = read_pending(UI_FILE).unwrap_or_default();
     // (splash= and anything else in the file is kept as it is)
     let mut out: String = old.lines().filter(|l| !l.starts_with("lang=") && !l.starts_with("theme=")).map(|l| format!("{l}\n")).collect();
     if LANG_KNOWN.load(Ordering::Relaxed) {
         out.push_str(&format!("lang={}\n", UI_LANG.lock().unwrap()));
     }
     out.push_str(&format!("theme={}\n", UI_THEME.lock().unwrap()));
-    let _ = std::fs::create_dir_all("/var/lib/j49");
-    let tmp = format!("{UI_FILE}.tmp");
-    if std::fs::write(&tmp, out).is_ok() {
-        let _ = std::fs::rename(&tmp, UI_FILE);
-    }
+    write_later(UI_FILE, out);
 }
 /// The next language or theme in the list (the Settings page steps through them).
 pub fn next_of(list: Vec<String>, current: &str) -> String {
@@ -994,7 +990,7 @@ pub const THERMOSTAT_FILE: &str = "/var/lib/j49/thermostat";
 pub const SETPOINT_MIN_X10: i32 = 90;
 pub const SETPOINT_MAX_X10: i32 = 320;
 pub fn load_thermostat() {
-    let Ok(s) = std::fs::read_to_string(THERMOSTAT_FILE) else { return };
+    let Some(s) = read_pending(THERMOSTAT_FILE) else { return }; // what waits to be written counts
     for l in s.lines() {
         let Some((k, v)) = l.split_once('=') else { continue };
         let v = v.trim();
@@ -1026,8 +1022,63 @@ pub fn load_thermostat() {
         }
     }
 }
+// ---- writing files: never in the threads of the screen and the ring ----
+// The screen and the ring only hand the newest content of a file to a writer thread and go on:
+// one place per file (a newer content replaces one that was not written yet), written when the
+// file has had no new content for a while. A write to the flash memory can take tens of
+// milliseconds, and the programs that read these files (bpd, j49-mqtt, the web page) react to
+// each write; with the ring turning that was a write at every half degree.
+const WRITE_QUIET: Duration = Duration::from_millis(500);
+static PENDING: Mutex<Option<std::collections::HashMap<String, (String, std::time::Instant)>>> = Mutex::new(None);
+static PENDING_CV: std::sync::Condvar = std::sync::Condvar::new();
+fn write_now(path: &str, body: &str) {
+    if let Some(dir) = Path::new(path).parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = format!("{path}.tmp");
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+/// Hand the newest content of a file to the writer thread.
+pub fn write_later(path: &str, body: String) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| loop {
+            let mut g = PENDING.lock().unwrap();
+            let map = g.get_or_insert_with(Default::default);
+            let now = std::time::Instant::now();
+            let due: Vec<String> = map.iter().filter(|(_, (_, t))| now.duration_since(*t) >= WRITE_QUIET).map(|(k, _)| k.clone()).collect();
+            if due.is_empty() {
+                let wait = map.values().map(|(_, t)| WRITE_QUIET.saturating_sub(now.duration_since(*t))).min().unwrap_or(Duration::from_secs(3600));
+                let _ = PENDING_CV.wait_timeout(g, wait).unwrap();
+                continue;
+            }
+            let work: Vec<(String, String)> = due.into_iter().filter_map(|k| map.remove(&k).map(|(b, _)| (k, b))).collect();
+            drop(g);
+            for (path, body) in work {
+                write_now(&path, &body);
+            }
+        });
+    });
+    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(path.to_string(), (body, std::time::Instant::now()));
+    PENDING_CV.notify_all();
+}
+/// Write what is waiting now (before a restart).
+pub fn flush_writes() {
+    let work: Vec<(String, String)> = PENDING.lock().unwrap().get_or_insert_with(Default::default).drain().map(|(k, (b, _))| (k, b)).collect();
+    for (path, body) in work {
+        write_now(&path, &body);
+    }
+}
+/// The content of a file as it will be: what waits to be written, else what is on the flash.
+fn read_pending(path: &str) -> Option<String> {
+    if let Some((b, _)) = PENDING.lock().unwrap().get_or_insert_with(Default::default).get(path) {
+        return Some(b.clone());
+    }
+    std::fs::read_to_string(path).ok()
+}
 pub fn save_thermostat() {
-    let _ = std::fs::create_dir_all("/var/lib/j49");
     // our keys, in a fixed order; every other line of the file (tz=, things Home Assistant adds)
     // is kept as it is
     let mine = [
@@ -1042,7 +1093,7 @@ pub fn save_thermostat() {
     for (k, v) in &mine {
         body.push_str(&format!("{k}={v}\n"));
     }
-    if let Ok(old) = std::fs::read_to_string(THERMOSTAT_FILE) {
+    if let Some(old) = read_pending(THERMOSTAT_FILE) {
         for l in old.lines() {
             let key = l.split_once('=').map(|(k, _)| k.trim()).unwrap_or("");
             if !l.trim().is_empty() && !mine.iter().any(|(k, _)| *k == key) {
@@ -1051,10 +1102,7 @@ pub fn save_thermostat() {
             }
         }
     }
-    let tmp = format!("{}.tmp", THERMOSTAT_FILE);
-    if std::fs::write(&tmp, body).is_ok() {
-        let _ = std::fs::rename(&tmp, THERMOSTAT_FILE);
-    }
+    write_later(THERMOSTAT_FILE, body);
 }
 /// Room temperature for display and control: SHT20 reading plus the correction.
 pub fn room_temp() -> Option<(f32, f32)> {
@@ -1196,10 +1244,22 @@ pub fn piezo_tone(hz: f32) {
         }
     }
 }
+/// A beep, played by a thread of its own: the caller does not wait (the ring thread waited
+/// 20 ms at every step). Beeps that come quickly after each other are played in order.
 pub fn piezo_beep(hz: f32, ms: u64) {
-    piezo_tone(hz);
-    std::thread::sleep(Duration::from_millis(ms));
-    piezo_tone(0.0);
+    static TX: std::sync::OnceLock<Mutex<std::sync::mpsc::Sender<(f32, u64)>>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(f32, u64)>();
+        std::thread::spawn(move || {
+            for (hz, ms) in rx {
+                piezo_tone(hz);
+                std::thread::sleep(Duration::from_millis(ms));
+                piezo_tone(0.0);
+            }
+        });
+        Mutex::new(tx)
+    });
+    let _ = tx.lock().unwrap().send((hz, ms));
 }
 // say() wakes the panel and shows the home page: the main loop consumes these.
 pub static WAKE: AtomicU64 = AtomicU64::new(0);
@@ -1374,7 +1434,24 @@ pub fn play_tune(spec: &str) {
 }
 // Raw ADBS counts for one settings step (6 felt twitchy, 14 still too quick).
 pub const ROT_PER_STEP: i32 = 28;
-pub const ROT_HYSTERESIS: i32 = 20;
+pub const ROT_HYSTERESIS: i32 = 10;
+/// Where the ring is between two steps: -1.0..1.0 of a step (+ = towards a higher value), and
+/// when it last moved (ms since the start of the program). The dial draws its knob there, so
+/// it follows the finger at every count, not only at every step; after a short rest it shows
+/// the value again.
+pub static RING_FRAC_X1000: AtomicI32 = AtomicI32::new(0);
+pub static RING_MOVED_MS: AtomicU64 = AtomicU64::new(0);
+pub fn ms_since_start() -> u64 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+/// The part of a step the ring is past the value, when it moved in the last `rest_ms`; else 0.
+pub fn ring_frac(rest_ms: u64) -> f32 {
+    if ms_since_start().saturating_sub(RING_MOVED_MS.load(Ordering::Relaxed)) > rest_ms {
+        return 0.0;
+    }
+    RING_FRAC_X1000.load(Ordering::Relaxed) as f32 / 1000.0
+}
 // ---- backlight + panel power (lm3530 via /sys/class/backlight) ----
 pub fn backlight_path() -> Option<String> {
     for e in std::fs::read_dir("/sys/class/backlight").ok()?.flatten() {
@@ -1392,10 +1469,27 @@ pub fn fb_blank(f: &File, blank: bool) {
     let arg: libc::c_int = if blank { 4 } else { 0 };
     unsafe { libc::ioctl(f.as_raw_fd(), 0x4611, arg) };
 }
+/// What is on the panel now, to copy only the lines of a frame that changed: the panel memory
+/// is slow to write, and a whole frame is 400 kB.
+static SHOWN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 pub fn present(fb: &Fb, f: &mut File, map: &mut Option<*mut u8>, len: usize) {
     let src = unsafe { std::slice::from_raw_parts(fb.buf.as_ptr() as *const u8, len) };
     match map {
-        Some(p) => unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), *p, len) },
+        Some(p) => {
+            let mut shown = SHOWN.lock().unwrap();
+            if shown.len() != fb.buf.len() {
+                shown.clear();
+                shown.extend_from_slice(&fb.buf);
+                unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), *p, len) };
+                return;
+            }
+            for (y, (new, old)) in fb.buf.chunks(W).zip(shown.chunks_mut(W)).enumerate() {
+                if new != old {
+                    old.copy_from_slice(new);
+                    unsafe { std::ptr::copy_nonoverlapping(new.as_ptr() as *const u8, p.add(y * W * 4), W * 4) };
+                }
+            }
+        }
         None => { let _ = fb.write_to(f); }
     }
 }
@@ -1855,9 +1949,8 @@ pub fn load_settings() {
     }
 }
 pub fn save_settings() {
-    let _ = std::fs::create_dir_all(SETTINGS_DIR);
-    let _ = std::fs::write(
-        format!("{}/settings", SETTINGS_DIR),
+    write_later(
+        &format!("{}/settings", SETTINGS_DIR),
         format!(
             "brightness={}\nvolume={}\nwifi={}\nringrev={}\n",
             BRIGHT.load(Ordering::Relaxed),
@@ -2036,6 +2129,7 @@ pub fn click(page: &AtomicUsize) {
                 5 => {
                     if edit {
                         save_settings();
+                        flush_writes();
                         let _ = std::process::Command::new("systemctl").arg("reboot").spawn();
                     } else {
                         EDIT.store(true, Ordering::Relaxed); // ask first: the next click restarts, a turn cancels
@@ -2093,6 +2187,7 @@ pub fn turn(page: &AtomicUsize, step: i32) {
             let new = (old + step * 5).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10);
             SETPOINT_X10.store(new, Ordering::Relaxed);
             if new != old {
+                // handed to the writer thread, written when the ring rests (write_later)
                 save_thermostat();
                 piezo_beep(900.0 + (new - SETPOINT_MIN_X10) as f32 * 8.0, 20);
             } else {
@@ -2216,6 +2311,10 @@ pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
                         dead = ROT_HYSTERESIS;
                         acc = 0;
                     }
+                    // after a rest the part of a step is not shown any more: begin anew
+                    if ms_since_start().saturating_sub(RING_MOVED_MS.load(Ordering::Relaxed)) > 400 {
+                        acc = 0;
+                    }
                     let mut v = val;
                     if dead > 0 {
                         let eat = dead.min(v.abs());
@@ -2228,12 +2327,19 @@ pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
                         continue;
                     }
                     acc += v;
+                    // the knob first, the rest after: where the ring is, at once
+                    RING_FRAC_X1000.store(-(acc % ROT_PER_STEP) * 1000 / ROT_PER_STEP, Ordering::Relaxed);
+                    RING_MOVED_MS.store(ms_since_start(), Ordering::Relaxed);
+                    wake_frame();
                     while acc.abs() >= ROT_PER_STEP {
                         // positive sensor counts are counter-clockwise
                         let dir = if acc > 0 { 1 } else { -1 };
                         acc -= dir * ROT_PER_STEP;
                         turn(&page, -dir);
                     }
+                    // positive counts lower the value: the knob goes the other way
+                    RING_FRAC_X1000.store(-acc * 1000 / ROT_PER_STEP, Ordering::Relaxed);
+                    RING_MOVED_MS.store(ms_since_start(), Ordering::Relaxed);
                     wake_frame();
                 }
                 return;
@@ -2333,6 +2439,14 @@ pub fn run(the_skin: &'static dyn Skin) {
     loop {
         let f0 = std::time::Instant::now();
         let a = activity.load(Ordering::Relaxed).wrapping_add(WAKE.load(Ordering::Relaxed));
+        // Let go of the ring between two steps: more than half a step counts as a step, so the
+        // knob goes to the nearest value, not back to the last one.
+        if page.load(Ordering::Relaxed) == P_DIAL && ms_since_start().saturating_sub(RING_MOVED_MS.load(Ordering::Relaxed)) > 300 {
+            let frac = RING_FRAC_X1000.swap(0, Ordering::Relaxed);
+            if frac.abs() >= 500 {
+                turn(&page, frac.signum());
+            }
+        }
         if WANT_HOME.swap(false, Ordering::Relaxed) {
             page.store(P_DIAL, Ordering::Relaxed);
             EDIT.store(false, Ordering::Relaxed);
@@ -2439,6 +2553,22 @@ pub fn run(the_skin: &'static dyn Skin) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn writer_keeps_only_the_newest() {
+        let dir = std::env::temp_dir().join(format!("j49-writer-{}", std::process::id()));
+        let path = dir.join("x").to_string_lossy().to_string();
+        write_later(&path, "one\n".into());
+        write_later(&path, "two\n".into());
+        // not yet: it waits for a quiet moment; what waits counts for a reader of this program
+        assert!(std::fs::read_to_string(&path).is_err());
+        assert_eq!(read_pending(&path).as_deref(), Some("two\n"));
+        std::thread::sleep(WRITE_QUIET + Duration::from_millis(300));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two\n");
+        write_later(&path, "three\n".into());
+        flush_writes();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "three\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn dial_maps_the_range() {
         assert_eq!(dial_angle(9.0), DIAL_A0);

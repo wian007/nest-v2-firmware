@@ -9,6 +9,8 @@ ExecStartPre=/bin/sh -c 'i=0; while [ ! -c /dev/fb0 ] && [ $i -lt 100 ]; do i=$(
 # Take the panel from the text console, otherwise fbcon draws the login prompt over the avatar.
 ExecStartPre=-/bin/sh -c 'echo 0 > /sys/class/vtconsole/vtcon1/bind'
 ExecStart=/usr/bin/j49-screen --screen home --fps 15
+# the screen before the other programs: the ring must never wait for them
+Nice=-5
 Restart=always
 RestartSec=2
 

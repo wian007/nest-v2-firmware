@@ -50,6 +50,9 @@ struct Ui {
     /// the ring of the dial, drawn by the program (ring.rs); Some on the dial page
     ring: Option<ring::Ring>,
     ring_state: Option<ring::RingState>,
+    /// where the knob is drawn: at once where the ring is while it turns, and gliding to the
+    /// value after it was let go (no jump)
+    knob: Option<(f32, std::time::Instant)>,
 }
 thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
 
@@ -88,7 +91,7 @@ impl Ui {
         let text_family = register(FALLBACK_TEXT.to_vec()).unwrap_or_default();
         let screen = Screen::new().expect("screen");
         screen.show().expect("show");
-        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family, list_rows: Rc::new(slint::VecModel::default()), ring: None, ring_state: None }
+        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family, list_rows: Rc::new(slint::VecModel::default()), ring: None, ring_state: None, knob: None }
     }
 
     /// Colours, dial thickness and fonts of the theme, when the theme has changed.
@@ -123,6 +126,31 @@ impl Ui {
         th.set_dial(c::DIAL.load(std::sync::atomic::Ordering::Relaxed) as f32);
         th.set_display_font(display.into());
         th.set_text_font(text.into());
+        self.capture_disc();
+    }
+
+    /// Draw the dial page with nothing on it and keep that as an image: the background of the
+    /// dial for this theme (dial.slint, `disc`).
+    fn capture_disc(&mut self) {
+        let s = &self.screen;
+        s.set_dial_disc(slint::Image::default());
+        s.set_dial_capture(true);
+        s.set_dial(DialInfo::default());
+        s.set_page(0);
+        self.win.request_redraw();
+        let mut tmp = vec![Xrgb(0); W * H];
+        self.win.draw_if_needed(|r| {
+            r.render(&mut tmp, W);
+        });
+        let mut img = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(W as u32, H as u32);
+        for (d, p) in img.make_mut_slice().iter_mut().zip(&tmp) {
+            *d = slint::Rgb8Pixel { r: (p.0 >> 16) as u8, g: (p.0 >> 8) as u8, b: p.0 as u8 };
+        }
+        s.set_dial_disc(slint::Image::from_rgb8(img));
+        s.set_dial_capture(false);
+        // the next frame is drawn whole, with the image
+        self.win.request_redraw();
+        self.ring_state = None;
     }
 
     fn list(&self, p: ListPage) {
@@ -146,11 +174,29 @@ impl Ui {
         self.screen.set_page(1);
     }
 
+    /// The angle of the knob: between two steps it follows the ring (half a degree a step);
+    /// after a rest it glides to the value in about a tenth of a second.
+    fn knob_angle(&mut self, target: f32, heat_mode: bool) -> f32 {
+        let want = dial_angle(target + if heat_mode { ring_frac(300) * 0.5 } else { 0.0 });
+        let now = std::time::Instant::now();
+        let turning = ms_since_start().saturating_sub(RING_MOVED_MS.load(std::sync::atomic::Ordering::Relaxed)) <= 300;
+        let a = match self.knob {
+            Some((a, t)) if !turning => {
+                let k = 1.0 - (-(now - t).as_secs_f32() / 0.035).exp();
+                let n = a + (want - a) * k;
+                if (want - n).abs() < 0.05 { want } else { n }
+            }
+            _ => want,
+        };
+        self.knob = Some((a, now));
+        a
+    }
+
     fn dial(&mut self) {
         let d = dial_data();
         let o = std::sync::atomic::Ordering::Relaxed;
         self.ring_state = Some(ring::RingState {
-            target_angle: dial_angle(d.target),
+            target_angle: self.knob_angle(d.target, d.heat_mode),
             heat_mode: d.heat_mode,
             heating: d.heating,
             track: d.col,
@@ -199,6 +245,32 @@ impl Ui {
         });
         self.screen.set_page(4);
     }
+}
+
+/// J49_TIMING=1: where the time of a frame goes (Slint, the ring, the copy into an Fb), every 5 s.
+fn split_timing(slint: std::time::Duration, ring: std::time::Duration, copy: std::time::Duration) {
+    use std::cell::Cell;
+    thread_local!(static T: Cell<(u32, f32, f32, f32, f32, Option<std::time::Instant>)> = const { Cell::new((0, 0.0, 0.0, 0.0, 0.0, None)) });
+    if std::env::var_os("J49_TIMING").is_none() {
+        return;
+    }
+    T.with(|t| {
+        let (mut n, mut a, mut b, mut c, mut mx, last) = t.get();
+        let last = last.unwrap_or_else(std::time::Instant::now);
+        let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.0;
+        n += 1;
+        a += ms(slint);
+        b += ms(ring);
+        c += ms(copy);
+        mx = mx.max(ms(slint));
+        if last.elapsed().as_secs() >= 5 {
+            let k = n as f32;
+            eprintln!("j49-screen: split of {n} frames: slint {:.1} ms (at most {mx:.1}), ring {:.1} ms, copy {:.1} ms", a / k, b / k, c / k);
+            t.set((0, 0.0, 0.0, 0.0, 0.0, Some(std::time::Instant::now())));
+        } else {
+            t.set((n, a, b, c, mx, Some(last)));
+        }
+    });
 }
 
 /// The flag of a language for the language question (tools/logo/flags: width, height, RGBA).
@@ -277,6 +349,9 @@ impl Skin for SlintSkin {
             let mut guard = cell.borrow_mut();
             let ui = guard.get_or_insert_with(Ui::new);
             ui.theme();
+            if page != P_DIAL {
+                ui.knob = None; // back on the dial the knob starts at the value, not where it was
+            }
             match page {
                 P_DIAL => ui.dial(),
                 P_MENU => ui.list(menu_page()),
@@ -327,9 +402,15 @@ impl Skin for SlintSkin {
                 // the installer's screen and pages of other skins: the program's own frame
                 _ => return None,
             }
+            let t0 = std::time::Instant::now();
+            // what Slint drew: when it reaches the ring, the ring is painted whole again
+            let mut drawn: Option<(i32, i32, u32, u32)> = None;
             ui.win.draw_if_needed(|r| {
-                r.render(&mut ui.buf, W);
+                let region = r.render(&mut ui.buf, W);
+                let (o, sz) = (region.bounding_box_origin(), region.bounding_box_size());
+                drawn = Some((o.x, o.y, sz.width, sz.height));
             });
+            let t1 = std::time::Instant::now();
             // the ring of the dial, over what Slint drew (ring.rs)
             if page == P_DIAL {
                 let dial = c::DIAL.load(std::sync::atomic::Ordering::Relaxed);
@@ -339,10 +420,20 @@ impl Skin for SlintSkin {
                 if let (Some(r), Some(st)) = (ui.ring.as_mut(), ui.ring_state.as_ref()) {
                     // Xrgb is a u32 (repr transparent)
                     let frame = unsafe { std::slice::from_raw_parts_mut(ui.buf.as_mut_ptr() as *mut u32, ui.buf.len()) };
-                    r.draw(frame, st);
+                    // the ring lies outside the radius 152 - dial - 4: a box inside that circle
+                    // did not touch it
+                    let inner = 152.0 - dial as f32 - 4.0;
+                    let touched = drawn.map(|(x, y, w, h)| {
+                        let far = |px: i32, py: i32| (((px - 160).pow(2) + (py - 160).pow(2)) as f32).sqrt() >= inner;
+                        w > 0 && h > 0 && (far(x, y) || far(x + w as i32, y) || far(x, y + h as i32) || far(x + w as i32, y + h as i32))
+                    });
+                    r.draw(frame, st, touched.unwrap_or(false));
                 }
             }
-            Some(Fb { buf: ui.buf.iter().map(|p| 0xFF00_0000 | p.0).collect() })
+            let t2 = std::time::Instant::now();
+            let fb = Fb { buf: ui.buf.iter().map(|p| 0xFF00_0000 | p.0).collect() };
+            split_timing(t1 - t0, t2 - t1, t2.elapsed());
+            Some(fb)
         })
     }
 }

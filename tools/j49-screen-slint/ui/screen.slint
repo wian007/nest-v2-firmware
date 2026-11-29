@@ -15,13 +15,15 @@ export component Screen inherits Window {
     // 0 dial, 1 list, 2 web login question, 3 WiFi setup, 4 start screen, 5 the language question
     in property <int> page;
     in property <DialInfo> dial;
+    in property <image> dial-disc;
+    in property <bool> dial-capture;
     in property <ListInfo> list;
     in property <ConfirmInfo> confirm;
     in property <WifiInfo> wifi;
     in property <SplashInfo> splash;
     in property <LangInfo> lang;
 
-    if page == 0 : DialFace { d: dial; }
+    if page == 0 : DialFace { d: dial; disc: dial-disc; capture: dial-capture; }
     if page == 1 : ListFace { d: list; }
     if page == 2 : ConfirmFace { d: confirm; }
     if page == 3 : WifiFace { d: wifi; }

@@ -9,14 +9,17 @@
 
 pub struct Ring {
     dial: u32,
-    /// the pixels this ring may paint: (index in the frame, angle in degrees, radius)
-    px: Vec<(u32, f32, f32)>,
+    /// the pixels this ring may paint, sorted by angle: (index in the frame, angle in degrees,
+    /// radius, x, y)
+    px: Vec<(u32, f32, f32, f32, f32)>,
     /// per pixel of `px`: the frame without the value (background and track), and with the
-    /// value arc everywhere; made again when a colour changes. A frame then only picks one of
-    /// the two per pixel and computes the few pixels around the end of the value and the knob.
+    /// value arc everywhere; made again when a colour changes. A frame picks one of the two per
+    /// pixel and blends the knob over it. Only pixels between the last and the new angle are
+    /// painted, unless the whole ring must be painted (first frame, Slint drew over it).
     key: [u32; 8],
     base: Vec<u32>,
     full: Vec<u32>,
+    last: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -66,10 +69,11 @@ impl Ring {
                 if a < A0 - extra || a > A1 + extra {
                     continue;
                 }
-                px.push((y * 320 + x, a, r));
+                px.push((y * 320 + x, a, r, x as f32 + 0.5, y as f32 + 0.5));
             }
         }
-        Ring { dial, px, key: [u32::MAX; 8], base: Vec::new(), full: Vec::new() }
+        px.sort_by(|p, q| p.1.total_cmp(&q.1));
+        Ring { dial, px, key: [u32::MAX; 8], base: Vec::new(), full: Vec::new(), last: None }
     }
     pub fn dial(&self) -> u32 {
         self.dial
@@ -103,34 +107,52 @@ impl Ring {
         }
         c
     }
-    /// Paint the ring into a frame of 320 x 320 XRGB pixels.
-    pub fn draw(&mut self, frame: &mut [u32], s: &RingState) {
+    /// Paint the ring into a frame of 320 x 320 XRGB pixels. `all`: paint every pixel of the
+    /// ring (the frame under it was drawn anew), else only what changed since the last frame.
+    pub fn draw(&mut self, frame: &mut [u32], s: &RingState, all: bool) {
         let value = if s.heating { s.track } else { mix(s.surface2, s.track, 0.75) };
         let key = [s.bg, s.bg2, s.soft as u32, s.surface2, value, s.track, s.strong, s.heat_mode as u32];
+        let mut all = all || self.last.is_none();
         if key != self.key {
             self.key = key;
-            let xy = |i: u32| ((i % 320) as f32 + 0.5, (i / 320) as f32 + 0.5);
+            all = true;
             let off = RingState { heat_mode: false, ..*s };
-            self.base = self.px.iter().map(|&(i, a, r)| { let (x, y) = xy(i); self.pixel(x, y, a, r, &off, value, A0, false) }).collect();
-            self.full = self.px.iter().map(|&(i, a, r)| { let (x, y) = xy(i); self.pixel(x, y, a, r, s, value, A1 + 40.0, false) }).collect();
+            self.base = self.px.iter().map(|&(_, a, r, x, y)| self.pixel(x, y, a, r, &off, value, A0, false)).collect();
+            self.full = self.px.iter().map(|&(_, a, r, x, y)| self.pixel(x, y, a, r, s, value, A1 + 40.0, false)).collect();
         }
         let w = self.dial as f32;
         let r_mid = 152.0 - w / 2.0;
-        let ta = s.target_angle.clamp(A0, A1);
-        // around the end of the value: the knob and its edge, in degrees
+        let ta = if s.heat_mode { s.target_angle.clamp(A0, A1) } else { A0 - 90.0 };
         let near = ((w + 4.0) / 2.0 + 2.0) / r_mid * 57.3;
-        for (k, &(i, a, r)) in self.px.iter().enumerate() {
-            frame[i as usize] = if !s.heat_mode || a > ta + near {
-                self.base[k]
-            } else if a < ta - near && a >= A0 {
-                self.full[k]
-            } else if a < A0 {
-                // the round start of the track and the value, before 45 degrees
-                if s.heat_mode { self.full[k] } else { self.base[k] }
-            } else {
-                let (x, y) = ((i % 320) as f32 + 0.5, (i / 320) as f32 + 0.5);
-                self.pixel(x, y, a, r, s, value, ta, true)
-            };
+        let last = self.last.unwrap_or(ta);
+        self.last = Some(ta);
+        // the pixels to paint: by angle, from just before the lower to just after the higher
+        let (lo, hi) = if all { (f32::MIN, f32::MAX) } else { (last.min(ta) - near, last.max(ta) + near) };
+        if !all && (last - ta).abs() < 1e-4 {
+            return;
+        }
+        let start = self.px.partition_point(|p| p.1 < lo);
+        let end = self.px.partition_point(|p| p.1 <= hi);
+        let t = ta.to_radians();
+        let (kx, ky) = (160.0 - r_mid * t.sin(), 160.0 + r_mid * t.cos());
+        let (ro, ri) = ((w + 4.0) / 2.0, (w - 2.0) / 2.0);
+        let (lim_o, lim_i) = ((ro + 1.0) * (ro + 1.0), (ri + 1.0) * (ri + 1.0));
+        for k in start..end {
+            let (i, a, _, x, y) = self.px[k];
+            let mut c = if a < ta { self.full[k] } else { self.base[k] };
+            if s.heat_mode && (a - ta).abs() <= near {
+                // the knob: a disc in the strong colour with one in the track colour inside;
+                // a square root only for the pixels on an edge
+                let d2 = (x - kx) * (x - kx) + (y - ky) * (y - ky);
+                if d2 < lim_o {
+                    let d = d2.sqrt();
+                    c = mix(c, s.strong, 0.5 - (d - ro));
+                    if d2 < lim_i {
+                        c = mix(c, s.track, 0.5 - (d - ri));
+                    }
+                }
+            }
+            frame[i as usize] = c;
         }
     }
 }
