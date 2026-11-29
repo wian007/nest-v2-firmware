@@ -195,6 +195,8 @@ fn hexip(ip: &str) -> Option<String> {
 }
 /// The wake patterns for the WiFi chip: (name, pattern in iw's notation). Offsets are bytes of
 /// the Ethernet frame; the chip takes no offset, so the 12 address bytes are "not compared".
+/// An EAPOL frame: any addresses, ethertype 0x888e.
+const KEY_PATTERN: &str = "-:-:-:-:-:-:-:-:-:-:-:-:88:8e";
 fn wow_patterns(own_ip: &str, broker: Option<(&str, u16)>) -> Vec<(&'static str, String)> {
     let Some(me) = hexip(own_ip) else { return Vec::new() };
     let head = "-:-:-:-:-:-:-:-:-:-:-:-:08:00:45:-:-:-:-:-:-:-:-:06:-:-"; // IPv4, 20-byte header, TCP
@@ -231,6 +233,13 @@ fn set_wowlan() -> bool {
             pats.push(("none", format!("-:-:-:-:-:-:-:-:-:-:-:-:08:00:45:-:-:-:-:-:-:-:-:06:-:-:-:-:-:-:{me}:-:-:00:00")));
         }
     }
+    // Always: wake for a key handshake of the access point (EAPOL, ethertype 0x888e). An access
+    // point gives a new group key now and then (once a day with common settings) and asks each
+    // station to confirm it; one that does not answer within some seconds is thrown off the
+    // network. Seen in the log of an access point on 29 November 2026 for two sleeping
+    // thermostats at the same moment: "group key handshake failed (RSN) after 4 tries". The
+    // thermostat is then off the network until it wakes for something else.
+    pats.push(("key", KEY_PATTERN.to_string()));
     // the driver is bound twice at boot, so the phy is not always phy0
     let phy = Command::new("iw").arg("phy").output().ok().and_then(|o| {
         String::from_utf8_lossy(&o.stdout).lines().find_map(|l| l.strip_prefix("Wiphy ").map(|s| s.trim().to_string()))
