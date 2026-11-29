@@ -4,5 +4,5 @@
   "service": {"file": "nest-service-uImage", "size": 2832744, "sha256": "cc18fced52de148278b52c0b6a4ad830e31ab849b850c6b894a782d98408cb65"},
   "uboot": {"file": "u-boot-nest-j49.uimg", "size": 548584, "sha256": "ae7a0fd748eb7671626593a56a00396f8494296d0f76a4f2528f29444d221cd2"},
   "kernel": {"file": "uImage-j49-a", "size": 4959961, "sha256": "f718da9438f648ba1ce53393d6d7372f5247f73251062bb8a1d4c2a55c88e0c7"},
-  "rootfs": {"file": "j49-image-nest-j49.rootfs.jffs2", "size": 27509608, "sha256": "b19b7067eabd2b63cfce01ba0e29f85bdb4d7d7553c8519d3c07d928daf73f03"}
+  "rootfs": {"file": "j49-image-nest-j49.rootfs.jffs2", "size": 27512024, "sha256": "5356afc2146a8f2a960adba3c8fefa52ae17f1851fde275b46513fd272ee2fc9"}
 }
