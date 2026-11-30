@@ -42,6 +42,23 @@ export function scenes() {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
     }
 }
+
+/**
+ * The variables a face can show, for the theme maker: name<TAB>what it is, one per line.
+ * @returns {string}
+ */
+export function variables() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.variables();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
