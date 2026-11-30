@@ -22,6 +22,7 @@ SRC_URI = "file://j49-screen/Cargo.toml \
            file://j49-screen-slint/build.rs \
            file://j49-screen-slint/src/main.rs \
            file://j49-screen-slint/src/ring.rs \
+           file://j49-screen-slint/src/face.rs \
            file://j49-screen-slint/src/logo.bin \
            file://j49-screen-slint/src/flag-en.rgba \
            file://j49-screen-slint/src/flag-nl.rgba \
@@ -40,6 +41,7 @@ SRC_URI = "file://j49-screen/Cargo.toml \
            file://themes/fonts/sora.ttf \
            file://themes/fonts/outfit.ttf \
            file://j49-screen.service \
+           file://j49-screen-start \
            "
 require j49-screen-crates.inc
 
@@ -62,6 +64,9 @@ do_install:append() {
 	install -m 0644 ${UNPACKDIR}/themes/fonts/*.ttf ${D}${datadir}/j49/themes/fonts/
 	# the program of the image is the Slint skin
 	mv ${D}${bindir}/j49-screen-slint ${D}${bindir}/j49-screen
+	# starts the owner's skin when there is one that fits (docs/skins.md), else j49-screen
+	install -d ${D}${libexecdir}
+	install -m 0755 ${UNPACKDIR}/j49-screen-start ${D}${libexecdir}/
 }
 
 FILES:${PN} += "${datadir}/j49"

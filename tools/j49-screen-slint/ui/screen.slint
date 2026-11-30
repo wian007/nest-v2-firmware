@@ -1,6 +1,6 @@
 // The whole screen: one window, the page that is shown is chosen by `page`.
 import { Theme } from "theme.slint";
-import { DialFace, DialInfo } from "dial.slint";
+import { DialFace, DialInfo, FaceItem } from "dial.slint";
 import { ListFace, ListInfo } from "list.slint";
 import { ConfirmFace, ConfirmInfo } from "confirm.slint";
 import { WifiFace, WifiInfo } from "wifi.slint";
@@ -17,13 +17,15 @@ export component Screen inherits Window {
     in property <DialInfo> dial;
     in property <image> dial-disc;
     in property <bool> dial-capture;
+    in property <bool> dial-custom;
+    in property <[FaceItem]> dial-items;
     in property <ListInfo> list;
     in property <ConfirmInfo> confirm;
     in property <WifiInfo> wifi;
     in property <SplashInfo> splash;
     in property <LangInfo> lang;
 
-    if page == 0 : DialFace { d: dial; disc: dial-disc; capture: dial-capture; }
+    if page == 0 : DialFace { d: dial; disc: dial-disc; capture: dial-capture; custom: dial-custom; items: dial-items; }
     if page == 1 : ListFace { d: list; }
     if page == 2 : ConfirmFace { d: confirm; }
     if page == 3 : WifiFace { d: wifi; }

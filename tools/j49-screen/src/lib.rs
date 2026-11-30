@@ -86,6 +86,11 @@ pub const P_SKIN: usize = 16;
 
 pub const UI_FILE: &str = "/var/lib/j49/ui";
 pub const BUILTIN_LANGS: [(&str, &str); 2] = [("en", include_str!("../../lang/en.txt")), ("nl", include_str!("../../lang/nl.txt"))];
+/// The interface between the screen program and the rest of the system (the files in /run and
+/// /var/lib/j49 it reads and writes, the properties the Slint pages get). A skin (an own build
+/// of the screen program, docs/skins.md) runs only when its number is the system's: raise it
+/// when one of those changes in a way an older screen program would get wrong.
+pub const SKIN_API: u32 = 1;
 pub const BUILTIN_THEMES: [(&str, &str); 1] = [("default", include_str!("../../themes/default.theme"))];
 pub type Texts = std::collections::HashMap<&'static str, &'static str>;
 pub static TEXTS: Mutex<Option<(&'static Texts, &'static Texts)>> = Mutex::new(None); // chosen language, English
@@ -222,8 +227,15 @@ pub mod c {
 /// numbers and the clock, `font_text=` for everything small.
 pub static FONT_DISPLAY: Mutex<String> = Mutex::new(String::new());
 pub static FONT_TEXT: Mutex<String> = Mutex::new(String::new());
+/// The `item=` lines of the theme: the face of its own a skin may draw instead of the built-in
+/// dial (j49-screen-slint/src/face.rs). Empty for a theme without one.
+pub static FACE_LINES: Mutex<String> = Mutex::new(String::new());
 pub fn apply_theme_text(text: &str) {
     let (mut has_bg2, mut has_accent2, mut soft) = (false, false, false);
+    let face: String = text.lines().map(str::trim).filter(|l| l.starts_with("item=")).map(|l| format!("{l}\n")).collect();
+    if !face.is_empty() {
+        *FACE_LINES.lock().unwrap() = face;
+    }
     for l in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
         let Some((k, v)) = l.split_once('=') else { continue };
         let (k, v) = (k.trim(), v.trim());
@@ -272,7 +284,8 @@ pub fn apply_theme_text(text: &str) {
     c::SOFT.store(soft, Ordering::Relaxed);
 }
 pub fn set_theme(name: &str) {
-    // the default first, so a theme only has to name what it changes
+    // the default first, so a theme only has to name what it changes (a face is not inherited)
+    FACE_LINES.lock().unwrap().clear();
     apply_theme_text(BUILTIN_THEMES[0].1);
     let name = match find_file("themes", name, "theme", &BUILTIN_THEMES) {
         Some(text) => {
@@ -1784,7 +1797,9 @@ pub fn menu_page() -> ListPage {
 }
 // The language is not in this list: it is chosen on the installer page (lang= in
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
-pub const SETTINGS_ROWS: u32 = 7;
+// The theme is not here either: it is chosen at the install and changed on the web page of the
+// thermostat (an uploaded theme file) or from the theme maker.
+pub const SETTINGS_ROWS: u32 = 6;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1795,14 +1810,12 @@ pub fn settings_page() -> ListPage {
     }
     let b = format!("{}%", BRIGHT.load(Ordering::Relaxed) * 100 / 120);
     let vol = format!("{}", VOLUME.load(Ordering::Relaxed));
-    let theme = theme_title();
     let rows: [(&str, &str, u32); SETTINGS_ROWS as usize] = [
         (t("screen.brightness"), b.as_str(), c::text()),
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
-        (t("screen.theme"), theme.as_str(), c::text()),
-        (t("screen.restart"), if edit && row == 5 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.restart"), if edit && row == 4 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     let mut rows = ui_rows(&rows, row, edit);
@@ -2172,11 +2185,6 @@ pub fn click(page: &AtomicUsize) {
                     }
                 }
                 4 => {
-                    let cur = UI_THEME.lock().unwrap().clone();
-                    set_theme(&next_of(list_files("themes", "theme", &BUILTIN_THEMES), &cur));
-                    save_ui();
-                }
-                5 => {
                     if edit {
                         save_settings();
                         flush_writes();
@@ -2402,6 +2410,11 @@ pub fn spawn_input(page: Arc<AtomicUsize>, activity: Arc<AtomicU64>) {
 pub fn run(the_skin: &'static dyn Skin) {
     let _ = SKIN.set(the_skin);
     let args: Vec<String> = std::env::args().collect();
+    // a skin (docs/skins.md) runs only when it was built for the same interface as the system
+    if args.iter().any(|a| a == "--skin-api") {
+        println!("{SKIN_API}");
+        return;
+    }
     if args.iter().any(|a| a == "--dump-font") {
         print!("{}", dump_font());
         return;

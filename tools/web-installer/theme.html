@@ -50,6 +50,16 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--o
 pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;margin:0;color:var(--dim)}
 .state{font-size:14px;color:var(--dim);min-height:21px}
 .state.bad{color:var(--error)}.state.ok{color:var(--ok)}
+.flist{list-style:none;padding:0;margin:12px 0 0}
+.flist li{display:flex;gap:6px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:10px;margin:4px 0;cursor:pointer;font-size:14px}
+.flist li[aria-selected=true]{border-color:var(--accent)}
+.flist li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+.flist li b{color:var(--strong);font-weight:600;min-width:64px}
+.flist li button{min-height:30px;padding:2px 8px;font-size:13px}
+#f-edit{border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+#f-edit .row input[type=number]{width:90px;font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+#f-edit .row input[type=text]{width:200px}
+.screen.drag{cursor:move}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -68,6 +78,12 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding
     <button id="reset" data-t="tm.reset"></button>
     <a href="./" data-t="tm.to_installer"></a>
   </div>
+  <div class="actions" style="margin-top:10px">
+    <label for="send-addr" data-t="tm.send.addr"></label>
+    <input type="text" id="send-addr" placeholder="192.168.1.50" autocomplete="off" spellcheck="false" style="width:170px">
+    <button id="send" data-t="tm.send"></button>
+  </div>
+  <p class="note" data-t="tm.send.d"></p>
   <div class="state" id="state" role="status"></div>
 </section>
 
@@ -89,6 +105,16 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding
       <div class="row"><label for="k-splash_text" data-t="tm.splash"></label><input type="text" id="k-splash_text" maxlength="8" autocomplete="off" spellcheck="false"><div class="d" data-t="tm.splash.d"></div></div>
       <div class="row"><label for="k-font_display" data-t="tm.font_display"></label><select id="k-font_display"></select><div class="d" data-t="tm.font_display.d"></div></div>
       <div class="row"><label for="k-font_text" data-t="tm.font_text"></label><select id="k-font_text"></select><div class="d" data-t="tm.font_text.d"></div></div>
+    </section>
+    <section>
+      <h2 data-t="tm.face"></h2>
+      <p class="note" data-t="tm.face.d"></p>
+      <div class="actions">
+        <select id="f-preset" aria-label="Layout"><option value="" data-t="tm.face.builtin"></option><option value="own" data-t="tm.face.own" disabled></option><option value="standard" data-t="tm.face.standard"></option><option value="big" data-t="tm.face.big"></option></select>
+        <select id="f-add" aria-label="Add"></select>
+      </div>
+      <ol id="f-list" class="flist"></ol>
+      <div id="f-edit" hidden></div>
     </section>
     <section>
       <h2 data-t="tm.colours"></h2>

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Start the screen program: the owner's skin (/var/lib/j49/skin/j49-screen, docs/skins.md) when
+# it was built for this system, else the built-in one. A skin that stops three times within two
+# minutes is left alone until the next start of the thermostat: the built-in screen runs.
+SKIN=/var/lib/j49/skin/j49-screen
+STARTS=/run/j49-skin.starts
+if [ -x "$SKIN" ]; then
+    want=$(/usr/bin/j49-screen --skin-api)
+    have=$("$SKIN" --skin-api 2>/dev/null)
+    if [ "$have" = "$want" ]; then
+        now=$(cut -d. -f1 /proc/uptime)
+        recent=$(awk -v n="$now" '$1 > n - 120' "$STARTS" 2>/dev/null | wc -l)
+        if [ "$recent" -lt 3 ]; then
+            echo "$now" >> "$STARTS"
+            echo "j49-screen: the skin of /var/lib/j49/skin" >&2
+            exec "$SKIN" "$@"
+        fi
+        echo "j49-screen: the skin stopped three times within two minutes: the built-in screen" >&2
+    else
+        echo "j49-screen: the skin was built for interface ${have:-?}, this system has $want: the built-in screen" >&2
+    fi
+fi
+exec /usr/bin/j49-screen "$@"

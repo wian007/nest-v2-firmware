@@ -1,0 +1,25 @@
+# BIG: one large number, the room and the humidity under it; an example of a face of its own
+name=BIG
+style=soft
+bg=0b0f14
+bg2=05070a
+surface=151b24
+surface2=0e131a
+accent=ffcc00
+accent2=ffb000
+heat=ff7a2f
+info=3dbdc9
+dial=10
+item=ring r=154
+item=roomtick
+item=text x=0 y=40 w=320 size=15 color=dim value={clock}
+item=icon icon=flame x=153 y=64 size=16 color=heat show={heating}
+item=text x=0 y=84 w=320 size=14 color=state value={state}
+item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={heat_mode}
+item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={heat_mode}
+item=text x=0 y=124 w=320 size=56 color=dim value={off_text} show=!heat_mode
+item=box x=90 y=214 w=140 h=1 color=line
+item=icon icon=drop x=100 y=228 size=14 color=info
+item=text x=118 y=226 w=60 size=18 font=display color=info align=left value={room}
+item=bar x=186 y=234 w=40 h=5 value={humidity} color=info color2=surface2
+item=icon icon=wifi x=151 y=286 size=18 color=text color2=line

@@ -10,6 +10,8 @@ use std::rc::Rc;
 
 slint::include_modules!();
 mod ring;
+#[allow(dead_code)]
+mod face;
 
 // The fonts that are always there, so the screen has text even when no font file is installed.
 const FALLBACK_DISPLAY: &[u8] = include_bytes!("../../themes/fonts/sora.ttf");
@@ -53,6 +55,9 @@ struct Ui {
     /// where the knob is drawn: at once where the ring is while it turns, and gliding to the
     /// value after it was let go (no jump)
     knob: Option<(f32, std::time::Instant)>,
+    /// the face of the theme (its components), empty for the built-in dial
+    face: face::Face,
+    face_rows: Rc<slint::VecModel<FaceItem>>,
 }
 thread_local!(static UI: RefCell<Option<Ui>> = const { RefCell::new(None) });
 
@@ -91,14 +96,15 @@ impl Ui {
         let text_family = register(FALLBACK_TEXT.to_vec()).unwrap_or_default();
         let screen = Screen::new().expect("screen");
         screen.show().expect("show");
-        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family, list_rows: Rc::new(slint::VecModel::default()), ring: None, ring_state: None, knob: None }
+        Ui { win, screen, buf: vec![Xrgb(0); W * H], applied: String::new(), display_family, text_family, list_rows: Rc::new(slint::VecModel::default()), ring: None, ring_state: None, knob: None, face: face::Face::default(), face_rows: Rc::new(slint::VecModel::default()) }
     }
 
     /// Colours, dial thickness and fonts of the theme, when the theme has changed.
     fn theme(&mut self) {
         let name = UI_THEME.lock().unwrap().clone();
         let (fd, ft) = (FONT_DISPLAY.lock().unwrap().clone(), FONT_TEXT.lock().unwrap().clone());
-        let key = format!("{name}|{fd}|{ft}|{}|", (0..15).map(|i| c::get(i).to_string()).collect::<Vec<_>>().join(","));
+        let face_text = FACE_LINES.lock().unwrap().clone();
+        let key = format!("{name}|{fd}|{ft}|{}|{face_text}", (0..15).map(|i| c::get(i).to_string()).collect::<Vec<_>>().join(","));
         if key == self.applied {
             return;
         }
@@ -126,6 +132,11 @@ impl Ui {
         th.set_dial(c::DIAL.load(std::sync::atomic::Ordering::Relaxed) as f32);
         th.set_display_font(display.into());
         th.set_text_font(text.into());
+        self.face = face::parse(&face_text);
+        self.screen.set_dial_custom(!self.face.is_empty());
+        self.screen.set_dial_items(self.face_rows.clone().into());
+        self.ring = None;
+        self.face_items(None);
         self.capture_disc();
     }
 
@@ -192,6 +203,67 @@ impl Ui {
         a
     }
 
+    /// The components of the face with the values of now (None: the values of an empty dial,
+    /// for the background image).
+    fn face_items(&mut self, d: Option<&DialData>) {
+        if self.face.is_empty() {
+            return;
+        }
+        let o = std::sync::atomic::Ordering::Relaxed;
+        let busy = busy_text();
+        let date = local_now().map(|(_, day, mon, _, _)| format!("{day}-{}", mon + 1)).unwrap_or_default();
+        let on = |b: bool| if b { "1".to_string() } else { "0".to_string() };
+        let var = |k: &str| -> Option<String> {
+            let d = d?;
+            Some(match k {
+                "target" => format!("{}{}", d.whole, d.rest),
+                "target_whole" => d.whole.clone(),
+                "target_rest" => d.rest.clone(),
+                "room" => d.room_text.clone(),
+                "humidity" => d.room.map(|r| format!("{:.0}", r.1)).unwrap_or_default(),
+                "state" => d.state.clone(),
+                "mode" => if d.heat_mode { t("screen.heat") } else { t("screen.off") }.to_string(),
+                "heating" => on(d.heating),
+                "heat_mode" => on(d.heat_mode),
+                "away" => on(AWAY.load(o)),
+                "schedule" => on(SCHEDULE_ON.load(o)),
+                "touched" => on(d.touched),
+                "next" => busy.clone().or(d.next_text.clone()).unwrap_or_default(),
+                "busy" => on(busy.is_some()),
+                "dots" => if busy.is_some() { wait_dots().to_string() } else { String::new() },
+                "clock" => d.clock.clone().unwrap_or_default(),
+                "date" => date.clone(),
+                "wifi" => on(d.wifi_link > 0),
+                "wifi_bars" => d.wifi_bars.to_string(),
+                "battery" => batt_mv().map(|mv| format!("{}.{:02}", mv / 1000, (mv % 1000) / 10)).unwrap_or_default(),
+                "off_text" => t("screen.off").to_string(),
+                "now" => d.now_text.clone(),
+                _ => return None,
+            })
+        };
+        let state_col = d.map(|d| d.state_col).unwrap_or(c::dim());
+        let track = d.map(|d| d.col).unwrap_or(c::accent());
+        let color = |k: &str| -> Option<u32> {
+            Some(match k {
+                "state" => state_col,
+                "track" => track,
+                _ => c::get(c::KEYS.iter().position(|n| *n == k)?),
+            } & 0xffffff)
+        };
+        let ctx = face::Ctx { var: &var, color: &color, room: d.and_then(|d| d.room.map(|r| r.0)), dial: c::DIAL.load(o) as f32, ring_r: self.face.ring.map(|r| r.r).unwrap_or(152.0) };
+        let rows: Vec<FaceItem> = self.face.items.iter().map(|s| face::to_slint(&face::resolve(s, &ctx))).collect();
+        use slint::Model;
+        if self.face_rows.row_count() == rows.len() {
+            for (i, r) in rows.into_iter().enumerate() {
+                if self.face_rows.row_data(i).as_ref() != Some(&r) {
+                    self.face_rows.set_row_data(i, r);
+                }
+            }
+        } else {
+            self.face_rows.set_vec(rows);
+        }
+    }
+
     fn dial(&mut self) {
         let d = dial_data();
         let o = std::sync::atomic::Ordering::Relaxed;
@@ -206,6 +278,12 @@ impl Ui {
             bg2: c::bg2(),
             soft: c::SOFT.load(o),
         });
+        if !self.face.is_empty() {
+            self.face_items(Some(&d));
+            if self.face.ring.is_none() {
+                self.ring_state = None; // a face without a ring
+            }
+        }
         self.screen.set_dial(DialInfo {
             target: d.target,
             has_room: d.room.is_some(),
@@ -416,15 +494,16 @@ impl Skin for SlintSkin {
             // the ring of the dial, over what Slint drew (ring.rs)
             if page == P_DIAL {
                 let dial = c::DIAL.load(std::sync::atomic::Ordering::Relaxed);
-                if ui.ring.as_ref().map(|r| r.dial() != dial).unwrap_or(true) {
-                    ui.ring = Some(ring::Ring::new(dial));
+                let r_out = ui.face.ring.map(|r| r.r).unwrap_or(152.0);
+                if ui.ring.as_ref().map(|r| r.dial() != dial || r.r_out() != r_out).unwrap_or(true) {
+                    ui.ring = Some(ring::Ring::new(dial, r_out));
                 }
                 if let (Some(r), Some(st)) = (ui.ring.as_mut(), ui.ring_state.as_ref()) {
                     // Xrgb is a u32 (repr transparent)
                     let frame = unsafe { std::slice::from_raw_parts_mut(ui.buf.as_mut_ptr() as *mut u32, ui.buf.len()) };
                     // the ring lies outside the radius 152 - dial - 4: a box inside that circle
                     // did not touch it
-                    let inner = 152.0 - dial as f32 - 4.0;
+                    let inner = r_out - dial as f32 - 4.0;
                     let touched = drawn.map(|(x, y, w, h)| {
                         let far = |px: i32, py: i32| (((px - 160).pow(2) + (py - 160).pow(2)) as f32).sqrt() >= inner;
                         w > 0 && h > 0 && (far(x, y) || far(x + w as i32, y) || far(x, y + h as i32) || far(x + w as i32, y + h as i32))

@@ -1,0 +1,48 @@
+# Build a skin: the screen program of the thermostat with Slint pages of your own (docs/skins.md).
+# Runs when a file under skins/ changes, or by hand (Actions > Build a skin > Run workflow).
+# The result is the artifact "j49-screen-skins", a folder per skin: unpack it and upload the file
+# j49-screen on the web page of the thermostat (Device > Own screen program).
+name: Build a skin
+on:
+  workflow_dispatch:
+    inputs:
+      skin:
+        description: "The folder under skins/"
+        default: example
+  push:
+    paths: ["skins/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which skins
+        id: which
+        run: |
+          if [ -n "${{ inputs.skin }}" ]; then echo "list=${{ inputs.skin }}" >> "$GITHUB_OUTPUT"
+          else echo "list=$(ls skins | grep -v '\.md$' | tr '\n' ' ')" >> "$GITHUB_OUTPUT"; fi
+      - name: Rust for the thermostat (ARMv7, static musl)
+        run: |
+          rustup toolchain install stable --profile minimal --target armv7-unknown-linux-musleabihf
+          # Rust brings the C runtime of musl and its own linker; musl has no separate libdl,
+          # but a program asks for one: an empty library takes its place
+          mkdir -p "$RUNNER_TEMP/lib" && ar rcs "$RUNNER_TEMP/lib/libdl.a"
+      - name: Build
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
+          RUSTFLAGS: -C linker-flavor=ld.lld -C link-self-contained=yes -C target-feature=+crt-static -L ${{ runner.temp }}/lib
+        run: |
+          mkdir -p out
+          for s in ${{ steps.which.outputs.list }}; do
+            [ -d "skins/$s" ] || { echo "no folder skins/$s"; exit 1; }
+            (cd tools/j49-screen-slint && J49_SKIN="$GITHUB_WORKSPACE/skins/$s" cargo build --locked --release --target armv7-unknown-linux-musleabihf)
+            mkdir -p "out/$s" && cp tools/j49-screen-slint/target/armv7-unknown-linux-musleabihf/release/j49-screen-slint "out/$s/j49-screen"
+            echo "skin interface: $(grep -o 'SKIN_API: u32 = [0-9]*' tools/j49-screen/src/lib.rs)" > "out/$s/README.txt"
+            echo "Upload j49-screen on the web page of the thermostat: Device > Own screen program." >> "out/$s/README.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j49-screen-skins
+          path: out/

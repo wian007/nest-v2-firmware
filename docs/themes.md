@@ -10,8 +10,8 @@ The theme maker is a web page: <https://wian007.github.io/nest-v2-firmware/theme
 
 1. Open the page in a browser on a computer or a phone. Nothing is installed; nothing is sent
    anywhere.
-2. Give the theme a name (letters and digits, 16 at most). It is shown on the thermostat under
-   Settings > Theme.
+2. Give the theme a name (letters and digits, 16 at most). It is shown on the web page of the
+   thermostat, and the file is named after it.
 3. Change the colours, the style, the thickness of the dial, the text of the start screen and the
    fonts. The screen on the left changes at once. It is the screen program of the thermostat
    itself, built for the browser (`tools/j49-theme-preview`): what you see is what the
@@ -19,6 +19,11 @@ The theme maker is a web page: <https://wian007.github.io/nest-v2-firmware/theme
    the menu, the settings, the start screen); a click on a small screen does the same.
 4. Click **Save the theme file**. The browser saves `<name>.theme`, for example `ocean.theme`.
 5. Put it on a thermostat (next section).
+
+**Dial layout** builds the dial from components of your own (see "Your own dial" below):
+start from the standard dial as components or from one big number, add texts, bars, icons and
+more, and set their content, place, size, colours and when they are shown. Drag a component in
+the preview to move it; a click selects it. The arrows change the order (later is on top).
 
 The page keeps what you are making in the browser, so a reload does not lose it. **Open a theme
 file** loads a `.theme` file to change it further, also one made by hand. **Start again from the
@@ -29,31 +34,109 @@ of your own, see "Fonts" below.
 
 ## Put a theme on a thermostat
 
-- **At the install** (the installer page, step 7): under "Theme of the screen", click **Choose a
-  theme file** and choose your `.theme` file. The thermostat starts with it. It is written into
-  `/var/lib/j49/themes/` and chosen with `theme=` in `/var/lib/j49/ui`.
-- **On a thermostat that runs already**: copy the file to `/var/lib/j49/themes/` (for example
-  `scp ocean.theme root@<address>:/var/lib/j49/themes/`) and choose it under Settings > Theme on
-  the device.
+A thermostat has one theme: the one chosen at the install, or the default. It is not chosen on
+the thermostat itself. To give it another one:
 
-Under Settings > Theme you can always go back to the default theme.
+- **At the install** (the installer page, step 7): under "Theme of the screen", click **Choose a
+  theme file** and choose your `.theme` file. The thermostat starts with it.
+- **On the web page of the thermostat**: Device > Theme > **Upload**, and choose the file.
+  **Default** goes back to the default theme.
+- **From the theme maker**: fill in the address of the thermostat and click **Send to my
+  thermostat**. The web page of the thermostat opens with the theme in its address; log in there
+  and confirm. (The theme maker is a page on https and may not talk to a device on your home
+  network itself; it can only open that page.)
+
+Each way writes the theme into `/var/lib/j49/themes/` (the one before is removed) and chooses it
+with `theme=` in `/var/lib/j49/ui`; the screen changes within seconds, without a restart.
 
 ## By hand
 
 1. Copy the theme `tools/themes/default.theme` to a new name, for example
    `my-theme.theme`. The name has letters, digits, `-` and `_` only.
 2. Change the colours. A colour is six hex digits, `RRGGBB`, without `#`.
-3. Put the file on the thermostat as above.
+3. Put the file on the thermostat as above. (By hand: copy it to `/var/lib/j49/themes/` and
+   write `theme=<file name without .theme>` into `/var/lib/j49/ui`.)
 
 You only write what is different from the default theme. A key that is missing keeps the value
 of `default.theme`, with three exceptions: a theme is **flat unless it says `style=soft`**, and
 without `bg2` or `accent2` there is no fade. (The theme maker always writes every key.)
+
+## Your own dial: components
+
+A theme can replace the dial with components of its own: texts, boxes, bars, arcs, icons, a
+raised disc and the ring, each where you want it, with its own size and colours, and with a
+value of the thermostat as its content. One line is one component; they are drawn in the order
+of the lines. A theme with at least one `item=` line has no built-in dial any more.
+
+    item=ring r=154
+    item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={heat_mode}
+    item=icon icon=flame x=153 y=64 size=16 color=heat show={heating}
+    item=bar x=186 y=234 w=40 h=5 value={humidity} color=info color2=surface2
+
+`tools/themes/examples/big.theme` is a whole example. Open it in the theme maker to see it.
+
+**Components** (the screen is 320 x 320 pixels, (0, 0) at the top left):
+
+| Component | What | Keys |
+|---|---|---|
+| `text` | a text, from a template | `x y w size font align color value` |
+| `box` | a rectangle (`radius` for round corners, a circle when it is half the size) | `x y w h radius color border color2` |
+| `bar` | a bar that fills from the left with a value | `x y w h radius value min max color color2` |
+| `arc` | an arc around the centre (160, 160), filled with a value | `r w from to value min max color color2` |
+| `icon` | `icon=flame`, `icon=drop` or `icon=wifi` (its bars follow the signal) | `x y size color color2` |
+| `disc` | the raised disc of the soft style (flat: a plain disc) | `x y r` |
+| `ring` | the ring of the dial with its knob; the ring turns the target as always | `r` (outer radius, 152 by default) |
+| `roomtick` | the tick of the room temperature on the ring | `r w color` |
+
+**Keys:**
+
+- `x`, `y`: the top left corner. `w`, `h`: width and height. A `text` without `w` is as wide as
+  its text; with `w`, `align=left|center|right` places it in that width.
+- `size`: the font size of a text, the size of an icon. `font=display` takes the font of the
+  numbers, otherwise the text font.
+- `color`, `color2`: a colour key of the theme (`accent`, `heat`, `info`, `dim`, ...), `state`
+  (the colour of what the heating does), `track` (the colour of the ring now), or `RRGGBB`.
+  `color2` is the empty part of a bar or an arc, the border of a box, the unlit bars of the WiFi
+  icon.
+- `value`: a text with variables in braces: `value="{room} NOW"`. For a bar or an arc the
+  value is a number between `min` and `max` (0 and 100 unless you say otherwise). Put a value
+  with spaces in double quotes.
+- `show`: the component is there only while a variable is true: `show={heating}`;
+  `show=!heat_mode` for the other way round.
+- `from`, `to`: the angles of an arc, 0 straight down and growing clockwise; the ring of the dial
+  runs from 45 to 315.
+
+**Variables:**
+
+| Variable | What |
+|---|---|
+| `{target}` | the target temperature (21.5); `{target_whole}` and `{target_rest}` are the two parts (21 and .5) |
+| `{room}` | the room temperature (19.4, or -- without a sensor) |
+| `{humidity}` | the humidity in % |
+| `{state}` | what the heating does (HEATING, IDLE, OFF, ...), with the colour `state` |
+| `{mode}` | HEAT or OFF |
+| `{heating}`, `{heat_mode}`, `{away}`, `{schedule}`, `{touched}` | true or false: the heating runs, the mode is heat, away is on, the schedule is on, the target was just changed |
+| `{next}` | the next step of the schedule, or what is going on (HOTSPOT OPENS, UPDATING) |
+| `{busy}`, `{dots}` | true while something is going on; the growing dots for it |
+| `{clock}`, `{date}` | the time and the date |
+| `{wifi}`, `{wifi_bars}` | true with a network; the signal 0 to 3 |
+| `{battery}` | the battery voltage |
+| `{off_text}`, `{now}` | the word for off; NOW and the humidity, as on the built-in dial |
+
+Texts that never change (no variable, no `show`) are drawn once into the background of the dial;
+the others are drawn again when their value changes. Keep large texts that change few: a large
+number is the most work for the thermostat (about 50 ms for a new value).
+
+The other pages (the menu, the settings, the status) keep their layout and take the colours of
+the theme. For a layout of those, or for anything the components cannot do, make a skin of your
+own in Slint (`docs/skins.md`).
 
 ## The keys
 
 | Key | What |
 |---|---|
 | `name` | The name that is shown (capitals). |
+| `item` | A component of a dial of your own: see "Your own dial" above. |
 | `bg` | The background. |
 | `surface`, `surface2` | Rows of a list, the row under the cursor, the empty part of the dial. |
 | `line` | Thin lines and empty tracks. |

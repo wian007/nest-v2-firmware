@@ -3,7 +3,7 @@
 // (tools/j49-theme-preview -> preview/). The result is a .theme file: it goes to a thermostat
 // with the installer page (step 7) or by hand into /var/lib/j49/themes/.
 import { LANGS } from "./flags.js";
-import init, { render, scenes } from "../preview/j49_theme_preview.js";
+import init, { render, scenes, variables } from "../preview/j49_theme_preview.js";
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private window */ } } };
@@ -35,10 +35,244 @@ function themeText() {
   ];
   for (const k of COLOURS) lines.push(k + "=" + th[k]);
   for (const k of ["splash_text", "font_display", "font_text", "web_font", "dial"]) if (th[k] !== undefined && th[k] !== "") lines.push(k + "=" + th[k]);
+  if (items.length) {
+    lines.push("# the dial, as components of its own (docs/themes.md, \"Your own dial\")");
+    for (const it of items) lines.push(itemLine(it));
+  }
   return lines.join("\n") + "\n";
 }
 
-function load(values) {
+// ---------- the face: a dial of components (item= lines; docs/themes.md, src/face.rs) ----------
+let items = [];  // [{kind, p: {key: value}}]
+let sel = -1;    // the selected component
+const KINDS = ["text", "box", "bar", "arc", "icon", "disc", "ring", "roomtick"];
+// the keys a component of each kind has, in the order of the editor
+const KEYS = {
+  text: ["value", "x", "y", "w", "size", "font", "align", "color", "show"],
+  box: ["x", "y", "w", "h", "radius", "color", "border", "color2", "show"],
+  bar: ["value", "min", "max", "x", "y", "w", "h", "radius", "color", "color2", "show"],
+  arc: ["value", "min", "max", "r", "w", "from", "to", "color", "color2", "show"],
+  icon: ["icon", "x", "y", "size", "color", "color2", "show"],
+  disc: ["x", "y", "r", "show"],
+  ring: ["r"],
+  roomtick: ["r", "w", "color"],
+};
+const NUMBERS = new Set(["x", "y", "w", "h", "size", "radius", "border", "r", "from", "to", "min", "max"]);
+const DEFAULTS = {
+  text: { value: "{target}", x: "0", y: "120", w: "320", size: "40", font: "display", align: "center", color: "strong" },
+  box: { x: "100", y: "200", w: "120", h: "30", radius: "8", color: "surface" },
+  bar: { value: "{humidity}", x: "110", y: "220", w: "100", h: "6", color: "info", color2: "surface2" },
+  arc: { value: "{humidity}", r: "120", w: "6", from: "45", to: "315", color: "info", color2: "surface2" },
+  icon: { icon: "flame", x: "152", y: "60", size: "16", color: "heat" },
+  disc: { x: "160", y: "160", r: "122" },
+  ring: { r: "152" },
+  roomtick: {},
+};
+const PRESETS = {
+  // the built-in dial, as components (to change it bit by bit)
+  standard: `item=disc x=160 y=160 r=122
+item=ring r=152
+item=roomtick
+item=icon icon=flame x=153 y=50 size=16 color=heat show={heating}
+item=text x=0 y=68 w=320 size=16 color=state value={state}
+item=text x=0 y=84 w=180 size=58 font=display color=text align=right value={target_whole} show={heat_mode}
+item=text x=183 y=94 size=26 font=display color=text align=left value={target_rest} show={heat_mode}
+item=text x=0 y=96 w=320 size=48 color=dim value={off_text} show=!heat_mode
+item=text x=0 y=160 w=320 size=26 font=display color=info value={room}
+item=text x=0 y=204 w=320 size=14 color=dim value={now}
+item=text x=0 y=222 w=320 size=14 color=dim value={next}
+item=text x=0 y=246 w=320 size=20 font=display color=text value={clock}
+item=icon icon=wifi x=150 y=289 size=17 color=text color2=line`,
+  big: `item=ring r=154
+item=roomtick
+item=text x=0 y=40 w=320 size=15 color=dim value={clock}
+item=icon icon=flame x=153 y=64 size=16 color=heat show={heating}
+item=text x=0 y=84 w=320 size=14 color=state value={state}
+item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={heat_mode}
+item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={heat_mode}
+item=text x=0 y=124 w=320 size=56 color=dim value={off_text} show=!heat_mode
+item=box x=90 y=214 w=140 h=1 color=line
+item=icon icon=drop x=100 y=228 size=14 color=info
+item=text x=118 y=226 w=60 size=18 font=display color=info align=left value={room}
+item=bar x=186 y=234 w=40 h=5 value={humidity} color=info color2=surface2
+item=icon icon=wifi x=151 y=286 size=18 color=text color2=line`,
+};
+let VARS = [];   // [name, what] from the preview
+
+/** key=value pairs; a value in double quotes may hold spaces (as face.rs reads them) */
+function pairs(s) {
+  const out = []; const re = /([^\s=]+)(?:=("([^"]*)"|\S*))?/g; let m;
+  while ((m = re.exec(s))) out.push([m[1], m[3] !== undefined ? m[3] : (m[2] || "")]);
+  return out;
+}
+function parseItems(text) {
+  const out = [];
+  for (const l of text.split("\n").map(x => x.trim())) {
+    if (!l.startsWith("item=")) continue;
+    const ps = pairs(l.slice(5));
+    if (!ps.length || !KINDS.includes(ps[0][0])) continue;
+    out.push({ kind: ps[0][0], p: Object.fromEntries(ps.slice(1)) });
+  }
+  return out;
+}
+function itemLine(it) {
+  return "item=" + it.kind + Object.entries(it.p).filter(([, v]) => v !== "").map(([k, v]) => " " + k + "=" + (/[\s"]/.test(v) ? '"' + v.replace(/"/g, "") + '"' : v)).join("");
+}
+function summary(it) {
+  const p = it.p;
+  if (it.kind === "text") return p.value || "";
+  if (it.kind === "icon") return p.icon || "flame";
+  if (it.kind === "bar" || it.kind === "arc") return p.value || "";
+  if (it.kind === "ring" || it.kind === "disc") return "r " + (p.r || "");
+  return [p.x, p.y].filter(Boolean).join(", ");
+}
+function faceChanged() { renderList(); changed(); }
+
+function renderList() {
+  const list = $("f-list"); list.textContent = "";
+  $("f-preset").value = items.length ? "own" : "";
+  items.forEach((it, i) => {
+    const li = document.createElement("li");
+    li.setAttribute("aria-selected", i === sel);
+    li.innerHTML = "<b></b><span></span>";
+    li.querySelector("b").textContent = T("tm.k." + it.kind);
+    li.querySelector("span").textContent = summary(it);
+    for (const [label, fn] of [["↑", () => move(i, -1)], ["↓", () => move(i, 1)], ["⧉", () => { items.splice(i + 1, 0, { kind: it.kind, p: { ...it.p } }); sel = i + 1; faceChanged(); }], ["✕", () => { items.splice(i, 1); sel = Math.min(sel, items.length - 1); faceChanged(); }]]) {
+      const b = document.createElement("button"); b.textContent = label; b.title = T({ "↑": "tm.up", "↓": "tm.down", "⧉": "tm.copy", "✕": "tm.remove" }[label]);
+      b.setAttribute("aria-label", b.title);
+      b.onclick = e => { e.stopPropagation(); fn(); };
+      li.appendChild(b);
+    }
+    li.onclick = () => { sel = i; renderList(); draw(); };
+    list.appendChild(li);
+  });
+  renderEditor();
+}
+function move(i, d) {
+  const j = i + d; if (j < 0 || j >= items.length) return;
+  [items[i], items[j]] = [items[j], items[i]]; sel = j; faceChanged();
+}
+function colourSelect(cur) {
+  const s = document.createElement("select");
+  for (const k of [...COLOURS, "state", "track", "custom"]) { const o = document.createElement("option"); o.value = k; o.textContent = k === "custom" ? T("tm.custom") : k; s.appendChild(o); }
+  s.value = COLOURS.includes(cur) || cur === "state" || cur === "track" ? cur : (cur ? "custom" : "");
+  return s;
+}
+function renderEditor() {
+  const box = $("f-edit"); box.textContent = "";
+  const it = items[sel]; box.hidden = !it;
+  if (!it) return;
+  for (const k of KEYS[it.kind]) {
+    const row = document.createElement("div"); row.className = "row";
+    const label = document.createElement("label"); label.textContent = T("tm.p." + k); row.appendChild(label);
+    const set = v => { if (v === "" || v === undefined) delete it.p[k]; else it.p[k] = String(v); changed(); const li = $("f-list").children[sel]; if (li) li.querySelector("span").textContent = summary(it); };
+    let el;
+    if (NUMBERS.has(k)) {
+      el = document.createElement("input"); el.type = "number"; el.step = "1"; el.value = it.p[k] ?? ""; el.oninput = () => set(el.value);
+    } else if (k === "font") {
+      el = document.createElement("select"); for (const [v, t] of [["", "tm.font.text"], ["display", "tm.font.display"]]) { const o = document.createElement("option"); o.value = v; o.textContent = T(t); el.appendChild(o); }
+      el.value = it.p.font || ""; el.onchange = () => set(el.value);
+    } else if (k === "align") {
+      el = document.createElement("select"); for (const v of ["left", "center", "right"]) { const o = document.createElement("option"); o.value = v; o.textContent = T("tm.align." + v); el.appendChild(o); }
+      el.value = it.p.align || "center"; el.onchange = () => set(el.value);
+    } else if (k === "icon") {
+      el = document.createElement("select"); for (const v of ["flame", "drop", "wifi"]) { const o = document.createElement("option"); o.value = v; o.textContent = T("tm.icon." + v); el.appendChild(o); }
+      el.value = it.p.icon || "flame"; el.onchange = () => set(el.value);
+    } else if (k === "color" || k === "color2") {
+      el = document.createElement("span");
+      const s = colourSelect(it.p[k] || ""); const c = document.createElement("input"); c.type = "color";
+      c.value = "#" + (hex(it.p[k]) || "ffffff"); c.hidden = s.value !== "custom";
+      s.onchange = () => { c.hidden = s.value !== "custom"; set(s.value === "custom" ? c.value.slice(1) : s.value); };
+      c.oninput = () => set(c.value.slice(1));
+      el.append(s, c);
+    } else if (k === "show") {
+      el = document.createElement("span");
+      const neg = (it.p.show || "").startsWith("!");
+      const s = document.createElement("select");
+      const o0 = document.createElement("option"); o0.value = ""; o0.textContent = T("tm.always"); s.appendChild(o0);
+      for (const [v] of VARS.filter(([n]) => ["heating", "heat_mode", "away", "schedule", "touched", "busy", "wifi"].includes(n))) { const o = document.createElement("option"); o.value = v; o.textContent = v; s.appendChild(o); }
+      s.value = (it.p.show || "").replace(/^!/, "").replace(/[{}]/g, "");
+      const n = document.createElement("select");
+      for (const [v, t] of [["", "tm.when"], ["!", "tm.when_not"]]) { const o = document.createElement("option"); o.value = v; o.textContent = T(t); n.appendChild(o); }
+      n.value = neg ? "!" : "";
+      const upd = () => set(s.value ? n.value + "{" + s.value + "}" : "");
+      s.onchange = upd; n.onchange = upd;
+      el.append(n, s);
+    } else {
+      // value: a text with variables; the list puts one in at the cursor
+      el = document.createElement("span");
+      const t = document.createElement("input"); t.type = "text"; t.value = it.p.value || ""; t.oninput = () => set(t.value);
+      const v = document.createElement("select");
+      const o0 = document.createElement("option"); o0.value = ""; o0.textContent = T("tm.insert_var"); v.appendChild(o0);
+      for (const [name, what] of VARS) { const o = document.createElement("option"); o.value = name; o.textContent = name; o.title = what; v.appendChild(o); }
+      v.onchange = () => { if (!v.value) return; const at = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, at) + "{" + v.value + "}" + t.value.slice(at); v.value = ""; set(t.value); };
+      el.append(t, " ", v);
+    }
+    row.appendChild(el);
+    const d = document.createElement("div"); d.className = "d"; d.textContent = T("tm.p." + k + ".d"); row.appendChild(d);
+    box.appendChild(row);
+  }
+}
+/** the box of a component on the screen, for selecting and moving it (approximate for texts) */
+function bbox(it) {
+  const n = k => parseFloat(it.p[k] || DEFAULTS[it.kind][k] || 0) || 0;
+  if (it.kind === "text") { const s = n("size") || 16; const w = n("w") || s * Math.max(1, (it.p.value || "").length) * 0.6; return [n("x"), n("y"), w, s * 1.25]; }
+  if (it.kind === "icon") { const s = n("size") || 16; return [n("x"), n("y"), s, s]; }
+  if (it.kind === "disc") { const r = n("r"); return [n("x") - r, n("y") - r, 2 * r, 2 * r]; }
+  if (["ring", "arc", "roomtick"].includes(it.kind)) { const r = n("r") || 152; return [160 - r, 160 - r, 2 * r, 2 * r]; }
+  return [n("x"), n("y"), n("w"), Math.max(n("h"), 2)];
+}
+function overlay(canvas) {
+  const it = items[sel]; if (!it) return;
+  const g = canvas.getContext("2d"); const [x, y, w, h] = bbox(it);
+  g.save(); g.setLineDash([4, 3]); g.strokeStyle = "#ffcc00"; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h); g.restore();
+}
+function setupDrag() {
+  const cv = $("screen"); let drag = null;
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 320 / r.width, (e.clientY - r.top) * 320 / r.height]; };
+  cv.addEventListener("pointerdown", e => {
+    if (!items.length) return;
+    const [px, py] = pos(e);
+    // the topmost component under the pointer (the ring and the disc last: they are large)
+    let hit = -1;
+    for (let i = items.length - 1; i >= 0; i--) { if (["ring", "disc", "roomtick", "arc"].includes(items[i].kind)) continue; const [x, y, w, h] = bbox(items[i]); if (px >= x && px <= x + w && py >= y && py <= y + h) { hit = i; break; } }
+    if (hit < 0) return;
+    sel = hit; renderList(); draw();
+    const it = items[hit];
+    if (!("x" in KEYS[it.kind].reduce((o, k) => (o[k] = 1, o), {}))) return;
+    drag = { px, py, x: parseFloat(it.p.x || 0), y: parseFloat(it.p.y || 0) };
+    cv.setPointerCapture(e.pointerId); cv.classList.add("drag");
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const [px, py] = pos(e); const it = items[sel];
+    it.p.x = String(Math.round(drag.x + px - drag.px)); it.p.y = String(Math.round(drag.y + py - drag.py));
+    changed();
+  });
+  const end = () => { if (drag) { drag = null; cv.classList.remove("drag"); renderEditor(); const li = $("f-list").children[sel]; if (li) li.querySelector("span").textContent = summary(items[sel]); } };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+}
+function setupFace() {
+  const add = $("f-add");
+  const o0 = document.createElement("option"); o0.value = ""; o0.dataset.t = "tm.add"; add.appendChild(o0);
+  for (const k of KINDS) { const o = document.createElement("option"); o.value = k; o.dataset.t = "tm.k." + k; add.appendChild(o); }
+  add.onchange = () => {
+    const k = add.value; add.value = ""; if (!k) return;
+    if ((k === "ring") && items.some(i => i.kind === "ring")) { sel = items.findIndex(i => i.kind === "ring"); renderList(); return; }
+    items.push({ kind: k, p: { ...DEFAULTS[k] } }); sel = items.length - 1; faceChanged();
+  };
+  $("f-preset").onchange = e => {
+    const v = e.target.value;
+    if (v === "own") return;
+    if (items.length && !confirm(T("tm.face.replace"))) { e.target.value = ""; return; }
+    items = v ? parseItems(PRESETS[v]) : []; sel = -1; faceChanged();
+  };
+  setupDrag();
+}
+
+
+function load(values, its = []) {
+  items = its; sel = -1;
   // read as the thermostat reads a theme: flat unless it says soft, no gradient without a
   // second colour (apply_theme in tools/j49-screen/src/lib.rs)
   values = { style: "flat", ...values };
@@ -55,7 +289,9 @@ function load(values) {
   th.dial = String(Math.min(30, Math.max(6, parseInt(th.dial, 10) || 16)));
   th.name = (th.name || "").toUpperCase().slice(0, 16);
   th.splash_text = (th.splash_text || "").slice(0, 8);
+  delete th.item;
   fill();
+  renderList();
 }
 
 function fill() {
@@ -85,6 +321,7 @@ function paint(canvas, key) {
 }
 function draw() {
   paint($("screen"), scene);
+  if (["heating", "idle", "off"].includes(scene)) overlay($("screen"));
   for (const c of document.querySelectorAll("#all canvas")) paint(c, c.dataset.scene);
   $("screen").setAttribute("aria-label", T("tm.scene." + scene));
 }
@@ -121,13 +358,26 @@ function build() {
   $("open").onchange = async e => {
     const f = e.target.files[0]; e.target.value = "";
     if (!f) return;
-    const v = parse(await f.text());
+    const text = await f.text();
+    const v = parse(text);
     if (!COLOURS.some(k => hex(v[k]))) { say(T("tm.not_a_theme"), "bad"); return; }
     if (!v.name) v.name = f.name.replace(/\.theme$/, "").toUpperCase();
-    load(v); store.set(DRAFT, themeText());
+    load(v, parseItems(text)); store.set(DRAFT, themeText());
     say(T("tm.opened").replace("{file}", f.name), "ok");
   };
-  $("reset").onclick = () => { load({ ...base, name: "" }); store.set(DRAFT, ""); say(""); };
+  // The thermostat's own page gets the theme in its address (#theme=...): this page is on
+  // https and may not send it to a thermostat on the home network itself; it can open its page.
+  $("send-addr").value = store.get("j49.addr") || "";
+  $("send").onclick = () => {
+    const addr = $("send-addr").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (!/^[A-Za-z0-9.:-]+$/.test(addr)) { say(T("tm.send.need_addr"), "bad"); $("send-addr").focus(); return; }
+    if (!th.name.trim()) { say(T("tm.need_name"), "bad"); $("k-name").focus(); return; }
+    store.set("j49.addr", addr);
+    const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(themeText()))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    window.open("http://" + addr + "/#theme=" + b64, "_blank", "noopener");
+    say(T("tm.send.done"), "ok");
+  };
+  $("reset").onclick = () => { load({ ...base, name: "" }, []); store.set(DRAFT, ""); say(""); };
 }
 
 async function setLang(code) {
@@ -138,6 +388,7 @@ async function setLang(code) {
   document.title = T("tm.title");
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = T(e.dataset.t));
   document.querySelectorAll("#scenes button").forEach(b => b.textContent = T("tm.scene." + b.dataset.scene));
+  renderList();
   if (ready) draw();
 }
 
@@ -152,11 +403,14 @@ build();
 base = parse(await getText("themes/default.theme"));
 base.name = "";
 const draft = store.get(DRAFT);
-load(draft ? parse(draft) : { ...base, name: "" });
+setupFace();
+load(draft ? parse(draft) : { ...base, name: "" }, draft ? parseItems(draft) : []);
 await setLang(store.get("j49.lang") || ((navigator.language || "en").slice(0, 2)));
 try {
   await init();
   sceneList = scenes().trim().split("\n").map(l => l.split("\t")[0]);
+  VARS = variables().trim().split("\n").map(l => l.split("\t"));
+  renderEditor();
   for (const k of sceneList) {
     const b = document.createElement("button");
     b.dataset.scene = k; b.textContent = T("tm.scene." + k); b.setAttribute("aria-pressed", k === scene);

@@ -135,9 +135,12 @@ button.danger{border-color:var(--red);color:var(--red)}
   <h2 data-t="device">Device</h2>
   <div class="row"><div class="what" data-t="brightness">Screen brightness</div><input type="range" id="d-bright" min="10" max="120" step="2" aria-label="brightness" data-ta="aria.brightness"></div>
   <div class="row"><div class="what" data-t="volume">Volume of the beeps</div><input type="range" id="d-vol" min="0" max="10" step="1" aria-label="volume" data-ta="aria.volume"></div>
-  <div class="row"><div class="what" data-t="theme">Theme</div><select id="d-theme" aria-label="theme" data-ta="aria.theme"></select></div>
+  <div class="row"><div class="what"><span data-t="theme">Theme</span><small><span id="d-theme"></span> <span data-t="theme.help"></span> <a href="https://wian007.github.io/nest-v2-firmware/theme.html" target="_blank" rel="noopener" data-t="theme.maker"></a></small></div>
+    <div class="seg"><button id="th-up" data-t="theme.upload">Upload</button><button id="th-def" data-t="theme.default">Default</button></div><input type="file" id="th-file" accept=".theme,text/plain" hidden></div>
   <div class="row"><div class="what"><span data-t="splash">Start screen</span><small data-t="splash.help"></small></div>
     <select id="d-splash" aria-label="start screen" data-ta="aria.splash"><option value="logo" data-t="splash.logo"></option><option value="name" data-t="splash.name"></option><option value="flame" data-t="splash.flame"></option><option value="none" data-t="splash.none"></option></select></div>
+  <div class="row"><div class="what"><span data-t="skin">Own screen program (skin)</span><small id="d-skin-n"></small></div>
+    <div class="seg"><button id="sk-up" data-t="skin.upload">Upload</button><button id="sk-rm" data-t="skin.remove">Remove</button></div><input type="file" id="sk-file" hidden></div>
   <div class="row" id="font-row" hidden><div class="what" data-t="font">Large digits</div>
     <select id="d-font" aria-label="font" data-ta="aria.font"><option value="1" data-t="font.dots">Dots</option><option value="0" data-t="font.blocks">Blocks</option><option value="2" data-t="font.smooth">Smoothed</option><option value="4" data-t="font.thin">Thin strokes</option><option value="3" data-t="font.segments">Seven-segment</option></select></div>
   <div class="row"><div class="what"><span data-t="offset">Temperature correction</span><small data-t="offset.help">Added to the measured temperature. The device warms its own sensor.</small></div>
@@ -212,11 +215,10 @@ function applyUi() {
   // The page looks like the installer page (tools/web-installer): the same colours and type,
   // whatever theme the screen of the thermostat has.
   // the language is not chosen here: it is set when the thermostat is installed
-  for (const [id, list, cur] of [["d-theme", UI.themes, UI.theme]]) {
-    const sel = $(id); sel.textContent = "";
-    for (const it of list) { const o = document.createElement("option"); o.value = it.id; o.textContent = it.name; sel.appendChild(o); }
-    sel.value = cur;
-  }
+  // the theme is chosen at the install; here it can be replaced by a theme file
+  const cur = (UI.themes || []).find(t => t.id === UI.theme);
+  $("d-theme").textContent = cur ? cur.name : UI.theme || "";
+  $("th-def").disabled = UI.theme === "default";
   $("d-splash").value = UI.splash || "logo";
 }
 async function loadUi() {
@@ -264,6 +266,8 @@ $("logout").onclick = async () => { try { await api("POST", "/api/logout", ""); 
 const num = (v, d) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
 function paint() {
   const heat = st.mode === "heat", away = st.away === "on";
+  $("d-skin-n").textContent = ({ on: T("skin.on"), old: T("skin.old") })[st.skin] || T("skin.none");
+  $("sk-rm").disabled = !st.skin || st.skin === "none";
   $("room").textContent = st.room ? dec(num(st.room, 0)) : "--";
   $("goal").textContent = heat ? dec(num(away ? st.away_temp : st.setpoint, 0)) : T("off.caps");
   $("goal-k").textContent = heat && away ? T("target.away") : T("target");
@@ -388,8 +392,51 @@ $("d-bright").onchange = () => dev("brightness=" + $("d-bright").value);
 $("d-vol").onchange = () => dev("volume=" + $("d-vol").value);
 $("d-ring").oninput = () => devDirty = true;
 $("d-font").onchange = () => dev("font=" + $("d-font").value);
-$("d-theme").onchange = $("d-splash").onchange = async () => {
-  try { await api("POST", "/api/ui", "theme=" + $("d-theme").value + "\nsplash=" + $("d-splash").value + "\n"); await loadUi(); } catch (e) { say(e.message, "err"); }
+// a skin: an own build of the screen program (docs/skins.md); the body is the file itself
+$("sk-up").onclick = () => $("sk-file").click();
+$("sk-file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  say(T("skin.sending"), "");
+  try {
+    const r = await fetch("/api/skin", { method: "POST", body: f, credentials: "same-origin", headers: { "X-J49": "1", "Content-Type": "application/octet-stream" } });
+    let j = {}; try { j = await r.json(); } catch (x) {}
+    if (r.status === 401) { showLogin(); throw new Error(T("err.not_logged_in")); }
+    if (!r.ok) throw new Error(j.message || (T("err.generic") + " " + r.status));
+    st = j; paint(); say(T("skin.done"), "ok");
+  } catch (x) { say(x.message, "err"); }
+};
+$("sk-rm").onclick = async () => {
+  if (!confirm(T("skin.remove.ask"))) return;
+  try { st = await api("POST", "/api/skin-remove", ""); paint(); say(T("skin.removed"), "ok"); } catch (x) { say(x.message, "err"); }
+};
+$("d-splash").onchange = async () => {
+  try { await api("POST", "/api/ui", "splash=" + $("d-splash").value + "\n"); await loadUi(); } catch (e) { say(e.message, "err"); }
+};
+// A theme file: uploaded here, or sent by the theme maker (https://wian007.github.io/...) as
+// #theme=<base64> in the address of this page (a page on https may not ask a thermostat on the
+// home network itself; it can only open this page).
+async function putTheme(text, ask) {
+  const name = (text.match(/^name=(.*)$/m) || [, ""])[1].trim();
+  if (ask && !confirm(T("theme.from_maker").replace("{name}", name || "?"))) return;
+  try { const r = await api("POST", "/api/theme", text); await loadUi(); say(r.message || T("theme.done"), "ok"); } catch (e) { say(e.message, "err"); }
+}
+$("th-up").onclick = () => $("th-file").click();
+$("th-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await putTheme(await f.text(), false); };
+$("th-def").onclick = async () => {
+  if (!confirm(T("theme.default.ask"))) return;
+  try { const r = await api("POST", "/api/theme-default", ""); await loadUi(); say(r.message || T("theme.done"), "ok"); } catch (e) { say(e.message, "err"); }
+};
+function themeFromMaker() {
+  const m = location.hash.match(/^#theme=([A-Za-z0-9_-]+)$/);
+  if (m) {
+    try { sessionStorage.setItem("j49.theme", new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)))); } catch (e) {}
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+async function applyPendingTheme() {
+  let t = null; try { t = sessionStorage.getItem("j49.theme"); sessionStorage.removeItem("j49.theme"); } catch (e) {}
+  if (t) await putTheme(t, true);
 };
 $("d-ring-save").onclick = () => dev("ringrev=" + $("d-ring").value.trim());
 document.querySelectorAll("[data-dev]").forEach(b => b.onclick = () => {
@@ -518,9 +565,10 @@ function paintDevice() {
 async function refresh() { try { st = await api("GET", "/api/state"); paint(); } catch (e) {} }
 // Refresh only while somebody looks at the page. Every request wakes a sleeping thermostat
 // (port 80 is a wake pattern), so a forgotten tab in the background must stay silent.
-async function start() { show("app"); await refresh(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh(); }, 3000); }
+async function start() { show("app"); await refresh(); await applyPendingTheme(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh(); }, 3000); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) refresh(); });
 (async () => {
+  themeFromMaker(); // kept until the login is done
   await loadUi();
   // from the setup access point the address carries a key that logs in without the question
   // on the thermostat

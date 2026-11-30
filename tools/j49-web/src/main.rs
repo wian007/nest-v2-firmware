@@ -158,20 +158,54 @@ fn ui_json() -> String {
         colors.join(",")
     )
 }
-/// lang=<code> and theme=<name> from the page; both must exist.
+/// A theme file from the page (an upload, or the theme maker): (file name, its text). It must
+/// have a colour or a component; the file name comes from its name=.
+fn check_theme(body: &str) -> Result<(String, String), String> {
+    let m = kv_text(body);
+    let hex = |v: &str| v.trim_start_matches('#').len() == 6 && v.trim_start_matches('#').chars().all(|c| c.is_ascii_hexdigit());
+    let has = THEME_COLORS.iter().any(|k| m.get(*k).map(|v| hex(v)).unwrap_or(false)) || body.lines().any(|l| l.trim().starts_with("item="));
+    if !has || body.len() > MAX_BODY || body.contains('\0') {
+        return Err(tw("err.theme.bad").into());
+    }
+    let name = m.get("name").cloned().unwrap_or_default();
+    let mut file: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    file = file.trim_matches('-').chars().take(24).collect();
+    if file.is_empty() || file == "default" {
+        file = "own".into();
+    }
+    Ok((file, body.to_string()))
+}
+/// Put a theme on the thermostat: the one theme of the owner in /var/lib/j49/themes (others
+/// there are removed), chosen with theme= in the ui file. j49-screen sees the file change.
+fn install_theme(file: &str, text: &str) -> bool {
+    let dir = p("/var/lib/j49/themes");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n.ends_with(".theme") && n != format!("{file}.theme") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    if file != "default" && !write_atomic(&format!("/var/lib/j49/themes/{file}.theme"), text, 0o644) {
+        return false;
+    }
+    set_keys(UI_FILE, &[("theme", file.to_string())], 0o644)
+}
+/// splash=<style> from the page. (Not the language: it is chosen on the installer page. Not the
+/// theme: it comes as a file, /api/theme.)
 fn check_ui(body: &str) -> Result<Vec<(&'static str, String)>, String> {
     let mut out = Vec::new();
     for (k, v) in kv_text(body) {
         let ok = match k.as_str() {
-            // not "lang": the language is chosen on the installer page, not on the thermostat
-            "theme" => find_file("themes", &v, "theme", &BUILTIN_THEMES).is_some(),
             "splash" => SPLASH_STYLES.contains(&v.as_str()),
             _ => return Err(format!("{}: {k}", tw("err.unknown_setting"))),
         };
         if !ok {
             return Err(format!("{} {k}", tw("err.bad_value")));
         }
-        out.push((["theme", "splash"].into_iter().find(|n| *n == k).unwrap_or("theme"), v));
+        out.push(("splash", v));
     }
     if out.is_empty() {
         return Err(tw("err.nothing").into());
@@ -180,7 +214,78 @@ fn check_ui(body: &str) -> Result<Vec<(&'static str, String)>, String> {
 }
 const LOGIN_SECS: u64 = 60; // the question stays on the device this long (j49-screen: WEB_LOGIN_SECS)
 const SESSION_SECS: u64 = 24 * 3600;
-const MAX_BODY: usize = 8192;
+// a theme file with a dial of its own (item= lines) can be some kilobytes
+const MAX_BODY: usize = 32768;
+// ---- a skin: an own build of the screen program (docs/skins.md) ----
+const SKIN_DIR: &str = "/var/lib/j49/skin";
+const SKIN_MAX: usize = 24 << 20;
+/// The skin interface of this system (j49-screen --skin-api), asked once.
+fn system_skin_api() -> String {
+    static API: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    API.get_or_init(|| run_out(&p("/usr/bin/j49-screen"), &["--skin-api"])).clone()
+}
+fn run_out(prog: &str, args: &[&str]) -> String {
+    std::process::Command::new(prog).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+}
+/// none: no skin; on: a skin that fits this system; old: a skin for another interface (the
+/// built-in screen runs; build the skin again).
+fn skin_state() -> &'static str {
+    if !std::path::Path::new(&p(&format!("{SKIN_DIR}/j49-screen"))).exists() {
+        return "none";
+    }
+    if std::fs::read_to_string(p(&format!("{SKIN_DIR}/api"))).map(|a| a.trim() == system_skin_api()).unwrap_or(false) {
+        "on"
+    } else {
+        "old"
+    }
+}
+/// Take an uploaded skin: the body goes to a file in the flash memory, piece by piece; it must
+/// be a program for this board that speaks the system's skin interface.
+fn receive_skin(s: &mut TcpStream, r: &Req) -> Result<(), String> {
+    let dir = p(SKIN_DIR);
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = format!("{dir}/upload.tmp");
+    let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    let mut got = r.rest.len().min(r.len);
+    f.write_all(&r.rest[..got]).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 16384];
+    while got < r.len {
+        let n = s.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        let n = n.min(r.len - got);
+        f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n;
+    }
+    drop(f);
+    let fail = |m: &str| {
+        let _ = std::fs::remove_file(&tmp);
+        Err(m.to_string())
+    };
+    if got != r.len {
+        return fail(tw("err.skin.short"));
+    }
+    // an ELF program for 32-bit ARM (e_machine 40)
+    let head = std::fs::read(&tmp).map(|b| b.into_iter().take(20).collect::<Vec<u8>>()).unwrap_or_default();
+    if head.len() < 20 || &head[..4] != b"\x7fELF" || head[4] != 1 || u16::from_le_bytes([head[18], head[19]]) != 40 {
+        return fail(tw("err.skin.not_arm"));
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
+    let api = run_out(&tmp, &["--skin-api"]);
+    if api.is_empty() || api != system_skin_api() {
+        return fail(&tw("err.skin.api").replace("{have}", if api.is_empty() { "?" } else { &api }).replace("{want}", &system_skin_api()));
+    }
+    std::fs::rename(&tmp, format!("{dir}/j49-screen")).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(format!("{dir}/api"), format!("{api}\n"));
+    let _ = std::fs::remove_file(p("/run/j49-skin.starts"));
+    eprintln!("skin uploaded ({got} bytes): the screen starts again");
+    if root().is_empty() {
+        let _ = std::process::Command::new("systemctl").args(["restart", "j49-screen"]).status();
+    }
+    Ok(())
+}
 const MAX_CONN: usize = 6;
 
 fn root() -> String {
@@ -950,7 +1055,7 @@ fn state_json() -> String {
         g(&ms, "detail", ""),
     );
     out.pop();
-    out.push_str(&format!(",\"device\":{}}}", device_json()));
+    out.push_str(&format!(",\"skin\":{},\"device\":{}}}", json_str(skin_state()), device_json()));
     out
 }
 
@@ -959,6 +1064,10 @@ struct Req {
     path: String,
     headers: HashMap<String, String>,
     body: String,
+    /// an upload of a skin: the bytes of the body read with the head, and its length (the rest
+    /// is read by receive_skin, after the login was checked)
+    rest: Vec<u8>,
+    len: usize,
 }
 fn read_request(s: &mut TcpStream) -> Option<Req> {
     let mut buf = Vec::new();
@@ -982,6 +1091,10 @@ fn read_request(s: &mut TcpStream) -> Option<Req> {
     let headers: HashMap<String, String> =
         lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect();
     let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if method == "POST" && path == "/api/skin" && len <= SKIN_MAX {
+        let rest = buf[head_end + 4..].to_vec();
+        return Some(Req { method, path, headers, body: String::new(), rest, len });
+    }
     if len > MAX_BODY {
         return None;
     }
@@ -993,7 +1106,7 @@ fn read_request(s: &mut TcpStream) -> Option<Req> {
         }
     }
     body.truncate(len);
-    Some(Req { method, path, headers, body: String::from_utf8_lossy(&body).to_string() })
+    Some(Req { method, path, headers, body: String::from_utf8_lossy(&body).to_string(), rest: Vec::new(), len })
 }
 fn respond(s: &mut TcpStream, code: &str, ctype: &str, extra: &str, body: &str) {
     let head = format!(
@@ -1198,6 +1311,36 @@ fn handle(mut s: TcpStream) {
                 Err(e) => msg(&mut s, "400 Bad Request", &e),
             }
         }
+        ("POST", "/api/theme") => match check_theme(&r.body) {
+            Ok((file, text)) => {
+                if install_theme(&file, &text) {
+                    eprintln!("theme {file} put on the thermostat from the page");
+                    msg(&mut s, "200 OK", tw("theme.done"))
+                } else {
+                    msg(&mut s, "500 Internal Server Error", tw("err.save"))
+                }
+            }
+            Err(e) => msg(&mut s, "400 Bad Request", &e),
+        },
+        ("POST", "/api/theme-default") => {
+            if install_theme("default", "") {
+                msg(&mut s, "200 OK", tw("theme.done"))
+            } else {
+                msg(&mut s, "500 Internal Server Error", tw("err.save"))
+            }
+        }
+        ("POST", "/api/skin") => match receive_skin(&mut s, &r) {
+            Ok(()) => json(&mut s, "200 OK", &state_json()),
+            Err(e) => msg(&mut s, "400 Bad Request", &e),
+        },
+        ("POST", "/api/skin-remove") => {
+            let _ = std::fs::remove_dir_all(p(SKIN_DIR));
+            eprintln!("skin removed: the built-in screen starts");
+            if root().is_empty() {
+                let _ = std::process::Command::new("systemctl").args(["restart", "j49-screen"]).status();
+            }
+            json(&mut s, "200 OK", &state_json())
+        }
         ("POST", "/api/restart") => {
             eprintln!("restart asked from the page");
             msg(&mut s, "200 OK", tw("restart.done.lower"));
@@ -1354,7 +1497,11 @@ mod tests {
         assert!(j.contains("\"lang\":\"en\"") && j.contains("\"accent\":\"ffcc00\"") && j.contains("\"id\":\"default\""));
         assert!(j.contains("\"font\":\"Outfit, Sora, system-ui, -apple-system, \\\"Segoe UI\\\", sans-serif\""), "{j}");
         assert!(j.contains("\"locale.decimal\":\".\"") && j.contains("\"login\":\"Log in\""));
-        assert!(check_ui("theme=default").is_ok() && check_ui("lang=nl").is_err());
+        // the theme comes as a file now (/api/theme), not as a name
+        assert!(check_ui("theme=default").is_err() && check_ui("lang=nl").is_err());
+        assert_eq!(check_theme("name=Ocean Blue\naccent=3da9fc\n").map(|t| t.0), Ok("ocean-blue".to_string()));
+        assert_eq!(check_theme("name=DEFAULT\nitem=ring r=150\n").map(|t| t.0), Ok("own".to_string()));
+        assert!(check_theme("name=X\nfoo=bar\n").is_err());
         assert!(check_ui("splash=flame").is_ok() && check_ui("splash=castle").is_err());
         assert!(j.contains("\"splash\":\"logo\"") && j.contains("\"id\":\"default\""));
         assert!(check_ui("theme=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());

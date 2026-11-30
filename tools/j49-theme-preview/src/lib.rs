@@ -12,6 +12,15 @@ slint::include_modules!();
 #[path = "../../j49-screen-slint/src/ring.rs"]
 #[allow(dead_code)]
 mod ring;
+#[path = "../../j49-screen-slint/src/face.rs"]
+#[allow(dead_code)]
+mod face;
+
+/// The variables a face can show, for the theme maker: name<TAB>what it is, one per line.
+#[wasm_bindgen]
+pub fn variables() -> String {
+    face::VARS.iter().map(|(k, d)| format!("{k}\t{d}\n")).collect()
+}
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel};
 use slint::platform::{Platform, WindowAdapter};
@@ -60,6 +69,7 @@ struct State {
     /// font file -> family name
     families: HashMap<String, String>,
     rows: Rc<slint::VecModel<RowData>>,
+    face_rows: Rc<slint::VecModel<FaceItem>>,
 }
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
 
@@ -81,7 +91,7 @@ fn state() -> State {
     screen.show().unwrap();
     let families = FONTS.iter().filter_map(|(file, data)| register(data).map(|f| (file.to_string(), f))).collect();
     let rows = Rc::new(slint::VecModel::default());
-    State { win, screen, families, rows }
+    State { win, screen, families, rows, face_rows: Rc::new(slint::VecModel::default()) }
 }
 
 /// key=value lines; a later file overrides an earlier one.
@@ -183,7 +193,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             heat_mode,
             heating,
             track_color: color(col),
-            state,
+            state: state.clone(),
             state_color: color(state_col),
             flame: heating,
             touched: false,
@@ -200,6 +210,49 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             wifi_bars: 3,
         });
         st.screen.set_dial_disc(slint::Image::default());
+        // the face of the theme: its components with example values
+        let fc = face::parse(theme);
+        st.screen.set_dial_custom(!fc.is_empty());
+        if !fc.is_empty() {
+            let on = |b: bool| if b { "1".to_string() } else { "0".to_string() };
+            let room_s = num(room);
+            let var = |k: &str| -> Option<String> {
+                Some(match k {
+                    "target" => num(target),
+                    "target_whole" => whole.to_string(),
+                    "target_rest" => rest.to_string(),
+                    "room" => room_s.clone(),
+                    "humidity" => "48".into(),
+                    "state" => state.to_string(),
+                    "mode" => if heat_mode { t("heat") } else { t("off") }.to_string(),
+                    "heating" => on(heating),
+                    "heat_mode" => on(heat_mode),
+                    "away" | "busy" | "touched" => on(false),
+                    "schedule" => on(true),
+                    "next" => "21:00 > 17,0".replace(',', &decimal),
+                    "dots" => String::new(),
+                    "clock" => "12:30".into(),
+                    "date" => "30-11".into(),
+                    "wifi" => on(true),
+                    "wifi_bars" => "3".into(),
+                    "battery" => "3.85".into(),
+                    "off_text" => t("off").to_string(),
+                    "now" => format!("{} 48%", t("now")),
+                    _ => return None,
+                })
+            };
+            let color = |k: &str| -> Option<u32> {
+                match k {
+                    "state" => Some(state_col),
+                    "track" => Some(col),
+                    _ => m.get(k).and_then(|v| u32::from_str_radix(v.trim_start_matches('#'), 16).ok()),
+                }
+            };
+            let ctx = face::Ctx { var: &var, color: &color, room: Some(room), dial: dial as f32, ring_r: fc.ring.map(|r| r.r).unwrap_or(152.0) };
+            let rows: Vec<FaceItem> = fc.items.iter().map(|s| face::to_slint(&face::resolve(s, &ctx))).collect();
+            st.face_rows.set_vec(rows);
+            st.screen.set_dial_items(st.face_rows.clone().into());
+        }
         st.screen.set_dial_capture(false);
         let row = |label: slint::SharedString, value: slint::SharedString, c: u32, selected: bool| RowData { label, value, value_color: color(c), selected, editing: false, wait: false };
         let (ok, dim, text) = (rgb(&m, "ok"), rgb(&m, "dim"), rgb(&m, "text"));
@@ -220,8 +273,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                         row(t("volume"), "5".into(), text, false),
                         row(t("wifi"), t("on"), ok, false),
                         row(t("hotspot"), t("off"), dim, false),
-                        row(t("theme"), m.get("name").cloned().unwrap_or_default().into(), text, true),
-                        row(t("restart"), "".into(), rgb(&m, "error"), false),
+                        row(t("restart"), "".into(), rgb(&m, "error"), true),
                         row(t("back"), "".into(), dim, false),
                     ]
                 };
@@ -255,8 +307,8 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             r.render(&mut buf, W);
         });
         let mut frame: Vec<u32> = buf.iter().map(|p| p.0).collect();
-        if page == 0 {
-            let mut ring = ring::Ring::new(dial);
+        if page == 0 && (fc.is_empty() || fc.ring.is_some()) {
+            let mut ring = ring::Ring::new(dial, fc.ring.map(|r| r.r).unwrap_or(152.0));
             let a = 45.0 + (target.clamp(9.0, 32.0) - 9.0) / 23.0 * 270.0;
             let rs = ring::RingState {
                 target_angle: a,
@@ -291,13 +343,20 @@ mod tests {
             assert!(px.chunks(4).any(|c| c != &px[0..4]), "{k} is empty");
         }
     }
+    #[test]
+    fn draws_a_face() {
+        let face = "style=soft\nitem=disc r=110\nitem=ring r=150\nitem=roomtick\nitem=text x=0 y=100 w=320 size=64 font=display color=strong value={target}\nitem=icon icon=flame x=152 y=60 size=16 show={heating}\nitem=bar x=110 y=200 w=100 h=6 value={humidity} color=info\n";
+        let a = render(face, "heating", "en");
+        let b = render("style=soft\n", "heating", "en");
+        assert_ne!(a, b);
+    }
     /// J49_DUMP=<dir> cargo test dump -- --ignored: every scene of the default theme as a PPM file
     #[test]
     #[ignore]
     fn dump() {
         let dir = std::env::var("J49_DUMP").unwrap();
         for (k, _) in SCENES {
-            let px = render("", k, "nl");
+            let px = render(&std::env::var("J49_THEME_TEXT").unwrap_or_default(), k, "nl");
             let mut f = format!("P6 {W} {W} 255\n").into_bytes();
             for c in px.chunks(4) {
                 f.extend_from_slice(&c[..3]);

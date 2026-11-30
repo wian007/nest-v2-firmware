@@ -29,6 +29,10 @@ first and can put it back). Guide: [docs/install.md](docs/install.md).
 screen of the thermostat in the browser; save the theme as a file and choose it on the installer
 page). Guide: [docs/themes.md](docs/themes.md).
 
+**Your own screen in Slint:** a skin is the screen program built with Slint pages of your own; a
+GitHub workflow builds it and the web page of the thermostat installs it. Guide:
+[docs/skins.md](docs/skins.md).
+
 ## Supported hardware
 
 At the moment **only the UK/EU version** of the 2nd-generation thermostat is supported:
@@ -99,11 +103,10 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.11.30-pre1`. Its kernel is that of
-`v2026.11.29-pre3` with only the installer screen changed (it started on a thermostat; the
-installer screen itself was not yet seen in an install). Its programs ran on two thermostats.
-Not yet tried on a thermostat: the hotspot row of the settings that waits and switches the WiFi
-on, and the WiFi off and on again of the battery saving mode.
+The installer page installs release `v2026.11.30-pre2`. Its kernel is that of
+`v2026.11.30-pre1`. Its programs ran on a thermostat. Not yet tried on a thermostat: putting a
+theme on from its web page or from the theme maker (that needs a login confirmed on the device),
+and the skin workflow on GitHub.
 
 An update over the network was done on one thermostat on 28 November 2026: from a build
 of that evening to release `v2026.11.28-pre3`, written into the other slot, started as a trial

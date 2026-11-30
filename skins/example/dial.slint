@@ -1,0 +1,215 @@
+// An example skin (docs/skins.md): the dial of tools/j49-screen-slint/ui/dial.slint with another
+// layout: the clock at the top, a larger target and no line with the next step. A file of a skin
+// replaces the file of the same name in ui/; it must keep what the program uses: here the
+// structs DialInfo and FaceItem and the properties of DialFace (d, disc, capture, custom, items).
+import { Theme, Geo, ArcPath } from "theme.slint";
+
+export struct DialInfo {
+    target: float,
+    has-room: bool,
+    room: float,
+    heat-mode: bool,
+    heating: bool,
+    track-color: color,
+    state: string,
+    state-color: color,
+    flame: bool,
+    touched: bool,
+    whole: string,
+    rest: string,
+    off-text: string,
+    room-text: string,
+    now-text: string,
+    next-text: string,
+    // something is going on (hotspot, update): next-text says what, in the accent colour
+    busy: bool,
+    // the growing dots after next-text while busy, in a box of fixed width beside it
+    dots: string,
+    clock: string,
+    wifi-link: int,
+    wifi-bars: int,
+}
+
+// One component of the face of a theme (src/face.rs): kind 0 text, 1 box, 2 bar, 3 arc, 4 icon,
+// 5 disc; align 0 left, 1 centre, 2 right; icon 0 flame, 1 wifi, 2 drop.
+export struct FaceItem {
+    kind: int,
+    x: float, y: float, w: float, h: float,
+    size: float, radius: float, border: float, frac: float, a0: float, a1: float,
+    text: string,
+    display: bool,
+    color: color, color2: color,
+    track: bool,
+    align: int,
+    icon: int,
+    // changes with the state of the thermostat: not part of the background image
+    dynamic: bool,
+    visible: bool,
+}
+
+export component DialFace inherits Rectangle {
+    in property <DialInfo> d;
+    // The face of the theme: its components replace the built-in dial (the ring is drawn by
+    // the program, ring.rs, in both)
+    in property <bool> custom;
+    in property <[FaceItem]> items;
+    // The background with the disc, made once per theme by drawing this page with `capture`
+    // and nothing on it (main.rs). Drawn as an image it costs a copy; as the three gradients
+    // below, every new number redrew them behind it (100 to 250 ms a step on the J49).
+    in property <image> disc;
+    in property <bool> capture;
+    property <bool> cached: disc.width > 0 && !capture;
+    width: 320px;
+    height: 320px;
+    background: Theme.bg-fill;
+    if cached : Image { x: 0; y: 0; width: 320px; height: 320px; source: disc; }
+
+    // the built-in dial, when the theme has no face of its own
+    if !root.custom : Rectangle {
+        width: 320px;
+        height: 320px;
+        property <float> r-out: 152;
+        property <float> r-mid: r-out - Theme.dial / 2;
+        property <length> knob: (Theme.dial + 4) * 1px;
+
+        // soft: a raised disc inside the dial: a shadow to the bottom right, a rim that is light at the
+        // top left and dark at the bottom right (the bevel), then the face of the disc
+        if Theme.soft && !cached : Rectangle {
+            x: 41px; y: 42px; width: 244px; height: 244px; border-radius: 122px;
+            background: @linear-gradient(145deg, Theme.bg2.darker(0.3) 0%, Theme.bg2.darker(0.9) 100%);
+        }
+        if Theme.soft && !cached : Rectangle {
+            x: 38px; y: 38px; width: 244px; height: 244px; border-radius: 122px;
+            background: @linear-gradient(145deg, Theme.surface.brighter(0.8) 0%, Theme.surface 35%, Theme.bg2.darker(0.8) 100%);
+        }
+        if Theme.soft && !cached : Rectangle {
+            x: 41px; y: 41px; width: 238px; height: 238px; border-radius: 119px;
+            background: @linear-gradient(145deg, Theme.surface.brighter(0.15) 0%, Theme.surface.darker(0.1) 45%, Theme.bg2.darker(0.35) 100%);
+        }
+        // The track, the part up to the target and the knob are drawn by the program over this
+        // page (ring.rs): as a Path every step of the ring drew the whole circle again (about
+        // 100 ms a frame on the J49) and the ring lagged behind the finger.
+        // The room temperature as a tick:
+        if d.has-room : ArcPath {
+            from: Geo.angle(d.room) - 0.9; to: Geo.angle(d.room) + 0.9; radius: r-out - Theme.dial - 5.5;
+            thick: 9; line-color: Theme.info; round: false;
+        }
+
+        // the flame, and what the heating does
+        if d.flame : Path {
+            x: 153px; y: 64px; width: 14px; height: 16px; viewbox-width: 14; viewbox-height: 16;
+            fill: Theme.heat;
+            commands: "M 7 0 C 7 5 13 7 13 11 A 6 5 0 0 1 1 11 C 1 7 7 5 7 0 Z";
+        }
+        Text {
+            x: 0px; y: 82px; width: 320px; horizontal-alignment: center;
+            text: d.state; color: d.state-color; font-family: Theme.text-font; font-size: 16px;
+        }
+        // the target, large; the part after the separator smaller
+        if d.heat-mode : HorizontalLayout {
+            x: 0px; y: 96px; width: 320px; height: 90px;
+            alignment: center;
+            spacing: 3px;
+            Text { text: d.whole; color: d.touched ? Theme.strong : Theme.text; font-family: Theme.display-font; font-size: 76px; }
+            VerticalLayout {
+                padding-top: 10px;
+                alignment: start;
+                Text { text: d.rest; color: d.touched ? Theme.strong : Theme.text; font-family: Theme.display-font; font-size: 26px; }
+            }
+        }
+        if !d.heat-mode : Text {
+            x: 0px; y: 96px; width: 320px; horizontal-alignment: center;
+            text: d.off-text; color: Theme.dim; font-family: Theme.text-font; font-size: 48px;
+        }
+        // the room
+        Text {
+            x: 0px; y: 186px; width: 320px; horizontal-alignment: center;
+            text: d.room-text; color: d.has-room ? Theme.info : Theme.dim; font-family: Theme.display-font; font-size: 26px;
+        }
+        Text {
+            x: 0px; y: 224px; width: 320px; horizontal-alignment: center; visible: !d.busy;
+            text: d.now-text; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+        }
+        next := Text {
+            x: 0px; y: 222px; width: 320px; horizontal-alignment: center; visible: d.busy;
+            text: d.next-text; color: d.busy ? Theme.accent : Theme.dim; font-family: Theme.text-font; font-size: 14px;
+        }
+        // the dots stand beside the centred text and do not move it
+        if d.busy : Text {
+            x: 160px + next.preferred-width / 2 + 4px; y: 222px;
+            text: d.dots; color: Theme.accent; font-family: Theme.text-font; font-size: 14px;
+        }
+        // the clock in the disc; the WiFi icon in the gap of the ring at the bottom, as on a watch
+        Text {
+            x: 0px; y: 40px; width: 320px; horizontal-alignment: center;
+            text: d.clock; color: Theme.dim; font-family: Theme.display-font; font-size: 16px;
+        }
+        for k in 3 : Rectangle {
+            visible: !root.capture;
+            width: 4px;
+            height: (5 + k * 4) * 1px;
+            x: (150 + k * 7) * 1px;
+            y: 306px - self.height;
+            background: d.wifi-link == 0 ? Theme.error : (k < d.wifi-bars ? Theme.text : Theme.line);
+        }
+    }
+
+    // the face of the theme: static components are in the background image, the others are
+    // drawn every time
+    for it in root.items : Rectangle {
+        visible: it.visible && (root.capture ? !it.dynamic : (!root.cached || it.dynamic));
+        if it.kind == 0 : Text {
+            x: it.x * 1px; y: it.y * 1px; width: it.w > 0 ? it.w * 1px : self.preferred-width;
+            horizontal-alignment: it.align == 0 ? left : it.align == 2 ? right : center;
+            text: it.text; color: it.color; font-size: it.size * 1px;
+            font-family: it.display ? Theme.display-font : Theme.text-font;
+        }
+        if it.kind == 1 : Rectangle {
+            x: it.x * 1px; y: it.y * 1px; width: it.w * 1px; height: it.h * 1px;
+            border-radius: it.radius * 1px; background: it.color;
+            border-width: it.track ? it.border * 1px : 0px; border-color: it.color2;
+        }
+        if it.kind == 2 : Rectangle {
+            x: it.x * 1px; y: it.y * 1px; width: it.w * 1px; height: it.h * 1px;
+            border-radius: it.radius * 1px; background: it.track ? it.color2 : transparent;
+            Rectangle { x: 0; y: 0; width: parent.width * it.frac; height: parent.height; border-radius: it.radius * 1px; background: it.color; }
+        }
+        if it.kind == 3 && it.track : ArcPath {
+            from: it.a0; to: it.a1; radius: it.radius; thick: it.border; line-color: it.color2; round: true;
+        }
+        if it.kind == 3 && it.frac > 0 : ArcPath {
+            from: it.a0; to: it.a0 + (it.a1 - it.a0) * it.frac; radius: it.radius; thick: it.border; line-color: it.color;
+            round: it.a1 - it.a0 > 5;
+        }
+        if it.kind == 4 && it.icon == 0 : Path {
+            x: it.x * 1px; y: it.y * 1px; width: it.size * 0.875px; height: it.size * 1px; viewbox-width: 14; viewbox-height: 16;
+            fill: it.color; commands: "M 7 0 C 7 5 13 7 13 11 A 6 5 0 0 1 1 11 C 1 7 7 5 7 0 Z";
+        }
+        if it.kind == 4 && it.icon == 2 : Path {
+            x: it.x * 1px; y: it.y * 1px; width: it.size * 0.75px; height: it.size * 1px; viewbox-width: 12; viewbox-height: 16;
+            fill: it.color; commands: "M 6 0 C 6 4 12 8 12 11 A 6 5 0 0 1 0 11 C 0 8 6 4 6 0 Z";
+        }
+        if it.kind == 4 && it.icon == 1 : Rectangle {
+            x: it.x * 1px; y: it.y * 1px; width: it.size * 1px; height: it.size * 1px;
+            for k in 3 : Rectangle {
+                width: parent.width * 0.2;
+                height: parent.height * (0.3 + k * 0.35);
+                x: parent.width * 0.4 * k;
+                y: parent.height - self.height;
+                background: k < it.frac * 3 - 0.01 ? it.color : it.color2;
+            }
+        }
+        if it.kind == 5 && Theme.soft : Rectangle {
+            x: (it.x - it.radius + 3) * 1px; y: (it.y - it.radius + 4) * 1px; width: it.radius * 2px; height: it.radius * 2px; border-radius: it.radius * 1px;
+            background: @linear-gradient(145deg, Theme.bg2.darker(0.3) 0%, Theme.bg2.darker(0.9) 100%);
+        }
+        if it.kind == 5 : Rectangle {
+            x: (it.x - it.radius) * 1px; y: (it.y - it.radius) * 1px; width: it.radius * 2px; height: it.radius * 2px; border-radius: it.radius * 1px;
+            background: Theme.soft ? @linear-gradient(145deg, Theme.surface.brighter(0.8) 0%, Theme.surface 35%, Theme.bg2.darker(0.8) 100%) : @linear-gradient(0deg, Theme.surface 0%, Theme.surface 100%);
+        }
+        if it.kind == 5 && Theme.soft : Rectangle {
+            x: (it.x - it.radius + 3) * 1px; y: (it.y - it.radius + 3) * 1px; width: (it.radius - 3) * 2px; height: (it.radius - 3) * 2px; border-radius: (it.radius - 3) * 1px;
+            background: @linear-gradient(145deg, Theme.surface.brighter(0.15) 0%, Theme.surface.darker(0.1) 45%, Theme.bg2.darker(0.35) 100%);
+        }
+    }
+}

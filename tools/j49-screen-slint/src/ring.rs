@@ -4,11 +4,14 @@
 // cost about 100 ms on the J49, because its dirty region was the whole circle.
 //
 // The geometry is that of dial.slint and theme.slint: centre (160, 160), angle 0 straight down
-// and growing clockwise, the track from 45 to 315 degrees on the radius 152 - dial / 2, round
+// and growing clockwise, the track from 45 to 315 degrees on the radius r_out - dial / 2 (r_out
+// 152 unless the face of the theme says otherwise), round
 // ends, the knob a disc of dial + 4 with a disc of dial - 2 in the track colour inside.
 
 pub struct Ring {
     dial: u32,
+    /// the outer radius of the track (152 in the default theme; a face of a theme can choose)
+    r_out: f32,
     /// the pixels this ring may paint, sorted by angle: (index in the frame, angle in degrees,
     /// radius, x, y)
     px: Vec<(u32, f32, f32, f32, f32)>,
@@ -49,8 +52,8 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 impl Ring {
-    pub fn new(dial: u32) -> Ring {
-        let r_mid = 152.0 - dial as f32 / 2.0;
+    pub fn new(dial: u32, r_out: f32) -> Ring {
+        let r_mid = r_out - dial as f32 / 2.0;
         let reach = (dial as f32 + 4.0) / 2.0 + 1.5; // the knob, and a pixel of edge
         // the ends of the track and the knob at its ends reach some degrees into the gap
         let extra = (reach / r_mid).to_degrees() + 1.0;
@@ -73,7 +76,10 @@ impl Ring {
             }
         }
         px.sort_by(|p, q| p.1.total_cmp(&q.1));
-        Ring { dial, px, key: [u32::MAX; 8], base: Vec::new(), full: Vec::new(), last: None }
+        Ring { dial, r_out, px, key: [u32::MAX; 8], base: Vec::new(), full: Vec::new(), last: None }
+    }
+    pub fn r_out(&self) -> f32 {
+        self.r_out
     }
     pub fn dial(&self) -> u32 {
         self.dial
@@ -81,7 +87,7 @@ impl Ring {
     /// The colour of one pixel: background, track, value up to `ta`, knob at `ta` (`knob`).
     fn pixel(&self, x: f32, y: f32, a: f32, r: f32, s: &RingState, value: u32, ta: f32, knob: bool) -> u32 {
         let w = self.dial as f32;
-        let r_mid = 152.0 - w / 2.0;
+        let r_mid = self.r_out - w / 2.0;
         let half = w / 2.0;
         let at = |a: f32| -> (f32, f32) { let t = a.to_radians(); (160.0 - r_mid * t.sin(), 160.0 + r_mid * t.cos()) };
         let stroke = |a0: f32, a1: f32| -> f32 {
@@ -121,7 +127,7 @@ impl Ring {
             self.full = self.px.iter().map(|&(_, a, r, x, y)| self.pixel(x, y, a, r, s, value, A1 + 40.0, false)).collect();
         }
         let w = self.dial as f32;
-        let r_mid = 152.0 - w / 2.0;
+        let r_mid = self.r_out - w / 2.0;
         let ta = if s.heat_mode { s.target_angle.clamp(A0, A1) } else { A0 - 90.0 };
         let near = ((w + 4.0) / 2.0 + 2.0) / r_mid * 57.3;
         let last = self.last.unwrap_or(ta);
