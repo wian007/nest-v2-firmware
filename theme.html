@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>J49 theme maker</title>
+<style>
+:root{--bg:#0a0c10;--surface:#10131a;--surface2:#171b24;--line:#2a3040;--dim:#6b7488;--text:#d6dae3;--strong:#f0f2f6;--accent:#ffcc00;--ok:#45c16b;--error:#e5484d;--info:#3dbdc9;--on-accent:#16130a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 64px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+h1{font-size:20px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:0;font-weight:600}
+header p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.flags{display:flex;gap:8px}
+.flags button{padding:4px;min-height:0;line-height:0;border-radius:6px;background:none}
+.flags button[aria-pressed=true]{border-color:var(--accent)}
+.flags svg{width:36px;height:24px;border-radius:3px;display:block}
+h2{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:0 0 12px;font-weight:600}
+section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+p{margin:0 0 12px}
+a{color:var(--info)}
+button,select,input[type=text],.file{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px}
+button,.file{cursor:pointer}
+button:hover,.file:hover{border-color:var(--dim)}
+button:focus-visible,select:focus-visible,input:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.note{font-size:13px;color:var(--dim)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.grid{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.preview{position:sticky;top:12px}
+@media (max-width:760px){.preview{position:static}}
+.screen{width:100%;max-width:320px;aspect-ratio:1;display:block;margin:0 auto 12px;border-radius:50%;background:#000;image-rendering:auto}
+.scenes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.scenes button{min-height:36px;padding:6px 10px;font-size:13px}
+.scenes button[aria-pressed=true]{border-color:var(--accent);color:var(--strong)}
+.all{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.all canvas{width:100%;aspect-ratio:1;border-radius:50%;background:#000;cursor:pointer}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:none}
+.row label{color:var(--strong)}
+.row .d{grid-column:1/2;font-size:13px;color:var(--dim)}
+.row input[type=color]{width:56px;height:40px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);cursor:pointer}
+.row input[type=text]{width:150px}
+.row input[type=range]{width:150px;accent-color:var(--accent)}
+.row output{color:var(--dim);font-size:13px;margin-left:6px}
+.hex{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--dim);margin-left:6px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;margin:0;color:var(--dim)}
+.state{font-size:14px;color:var(--dim);min-height:21px}
+.state.bad{color:var(--error)}.state.ok{color:var(--ok)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1 data-t="tm.title">J49 theme maker</h1><p data-t="tm.subtitle"></p></div>
+  <div class="flags" id="flags" role="group" aria-label="Language"></div>
+</header>
+
+<section>
+  <p data-t="tm.intro"></p>
+  <div class="actions">
+    <button class="primary" id="save" data-t="tm.save"></button>
+    <label class="file"><input type="file" id="open" accept=".theme,text/plain"><span data-t="tm.open"></span></label>
+    <button id="reset" data-t="tm.reset"></button>
+    <a href="./" data-t="tm.to_installer"></a>
+  </div>
+  <div class="state" id="state" role="status"></div>
+</section>
+
+<div class="grid">
+  <section class="preview">
+    <h2 data-t="tm.preview"></h2>
+    <canvas class="screen" id="screen" width="320" height="320" role="img"></canvas>
+    <div class="scenes" id="scenes" role="group"></div>
+    <div class="all" id="all"></div>
+    <p class="note" id="loading" data-t="tm.loading"></p>
+  </section>
+
+  <div>
+    <section>
+      <h2 data-t="tm.general"></h2>
+      <div class="row"><label for="k-name" data-t="tm.name"></label><input type="text" id="k-name" maxlength="16" autocomplete="off" spellcheck="false"><div class="d" data-t="tm.name.d"></div></div>
+      <div class="row"><label for="k-style" data-t="tm.style"></label><select id="k-style"><option value="soft" data-t="tm.style.soft"></option><option value="flat" data-t="tm.style.flat"></option></select><div class="d" data-t="tm.style.d"></div></div>
+      <div class="row"><label for="k-dial" data-t="tm.dial"></label><span><input type="range" id="k-dial" min="6" max="30" step="1"><output id="o-dial"></output></span><div class="d" data-t="tm.dial.d"></div></div>
+      <div class="row"><label for="k-splash_text" data-t="tm.splash"></label><input type="text" id="k-splash_text" maxlength="8" autocomplete="off" spellcheck="false"><div class="d" data-t="tm.splash.d"></div></div>
+      <div class="row"><label for="k-font_display" data-t="tm.font_display"></label><select id="k-font_display"></select><div class="d" data-t="tm.font_display.d"></div></div>
+      <div class="row"><label for="k-font_text" data-t="tm.font_text"></label><select id="k-font_text"></select><div class="d" data-t="tm.font_text.d"></div></div>
+    </section>
+    <section>
+      <h2 data-t="tm.colours"></h2>
+      <div id="colours"></div>
+    </section>
+    <section>
+      <h2 data-t="tm.file"></h2>
+      <p class="note" data-t="tm.file.d"></p>
+      <pre id="text"></pre>
+    </section>
+  </div>
+</div>
+</main>
+<script type="module" src="js/theme.js"></script>
+</body>
+</html>

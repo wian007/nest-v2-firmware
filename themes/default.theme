@@ -1,0 +1,47 @@
+# The default look: dark and soft, in the colours of the installer page and the logo: a raised disc in the dial
+# with a bevel, rounded rows, the cursor as a pressed-in row, the yellow of the logo as the accent.
+# A theme is a list of key=value lines; colours are RRGGBB. Copy this file, change it, give it
+# another name ending in .theme, and choose it under Settings > Theme on the device (or with
+# theme=<name> in /var/lib/j49/ui). Themes are looked for in /var/lib/j49/themes (your own) and
+# /usr/share/j49/themes (this one). Keys that are missing keep the value of this default theme.
+# docs/themes.md explains every key.
+name=DEFAULT
+# soft: rounded rows and buttons, a raised disc in the dial, gradients. flat: plain shapes.
+style=soft
+# the background fades from bg (top) to bg2 (bottom); the same colour twice is no fade
+bg=0a0c10
+bg2=0a0c10
+# a raised surface (rows, buttons), and the pressed-in row under the cursor
+surface=171b24
+surface2=10131a
+# thin lines and empty tracks
+line=2a3040
+# text: weak, normal, strong
+dim=6b7488
+text=d6dae3
+strong=f0f2f6
+# the accent: titles, the dial when the heating is not on. It fades to accent2 on the buttons.
+accent=ffcc00
+accent2=ffcc00
+# the dial and the status line while heating
+heat=ffcc00
+ok=45c16b
+error=e5484d
+# the room temperature
+info=3dbdc9
+# the word on the start screen (8 characters at most). Which start screen is shown (name,
+# flame or none) is a setting, not part of the theme: splash= in /var/lib/j49/ui.
+splash_text=J49
+# The two fonts of the screen: TrueType files (.ttf) in the folder fonts/, next to the themes.
+# Put your own file there, in /var/lib/j49/themes/fonts/, and name it here. Keep a file small:
+# it is read from the flash of the thermostat (cut it down to the characters you need, see
+# docs/themes.md).
+#   font_display  the numbers and the clock. It needs only 0-9 . , : - % + and the degree sign.
+#   font_text     everything else. It needs the letters of the languages you use.
+# One weight per file; if you like a bold look, use the bold file of the family.
+font_display=sora.ttf
+font_text=outfit.ttf
+# the font of the web page: a CSS font-family list (fonts the browser has; nothing is downloaded)
+web_font=Outfit, Sora, system-ui, -apple-system, "Segoe UI", sans-serif
+# thickness of the dial in pixels
+dial=16
