@@ -442,6 +442,14 @@ async function runSys() {
     if (theme) {
       await svc.putFile("scratch", THEME_DIR_J49 + theme.file + ".theme", new TextEncoder().encode(theme.text));
       log("theme of the thermostat: " + theme.name + " (" + theme.file + ".theme)");
+      // the fonts it names (only the two built-in ones are in the system), from this site
+      const fonts = [...new Set(["font_display", "font_text"].map(k => (parse(theme.text)[k] || "").trim()))].filter(n => /^[a-z0-9-]+\.ttf$/.test(n) && n !== "sora.ttf" && n !== "outfit.ttf");
+      for (const n of fonts) {
+        const r = await fetch("fonts/" + n, FRESH);
+        if (!r.ok) { log("font " + n + " not found on this site: the thermostat uses its own"); continue; }
+        await svc.putFile("scratch", THEME_DIR_J49 + "fonts/" + n, new Uint8Array(await r.arrayBuffer()));
+        log("font of the theme: " + n);
+      }
     }
     await svc.putFile("scratch", UI_FILE_J49, new TextEncoder().encode((lang in LANGS ? "lang=" + lang + "\n" : "") + (theme ? "theme=" + theme.file + "\n" : "") || "\n"));
     log("language of the thermostat: " + (lang in LANGS ? lang : "asked at its first start"));
