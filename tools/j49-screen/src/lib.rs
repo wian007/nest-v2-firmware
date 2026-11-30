@@ -1729,6 +1729,8 @@ pub struct UiRow {
     pub color: u32,
     pub selected: bool,
     pub editing: bool,
+    /// the value is wait_dots(): drawn in a fixed place, so the row does not move
+    pub wait: bool,
 }
 /// A page that is a list: the menu, the settings, the status.
 pub struct ListPage {
@@ -1742,7 +1744,7 @@ pub struct ListPage {
 fn ui_rows(rows: &[(&str, &str, u32)], row: u32, edit: bool) -> Vec<UiRow> {
     rows.iter()
         .enumerate()
-        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.to_string(), color: *col, selected: i as u32 == row, editing: edit && i as u32 == row })
+        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.to_string(), color: *col, selected: i as u32 == row, editing: edit && i as u32 == row, wait: false })
         .collect()
 }
 /// The languages there are: (code, its own name).
@@ -1786,7 +1788,11 @@ pub const SETTINGS_ROWS: u32 = 7;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
-    let (h, hc) = on_off(WIFI_SETUP.lock().unwrap().is_some());
+    let (mut h, mut hc) = on_off(WIFI_SETUP.lock().unwrap().is_some());
+    let waiting = HOTSPOT_WANT.lock().unwrap().is_some();
+    if waiting {
+        (h, hc) = (wait_dots(), c::dim());
+    }
     let b = format!("{}%", BRIGHT.load(Ordering::Relaxed) * 100 / 120);
     let vol = format!("{}", VOLUME.load(Ordering::Relaxed));
     let theme = theme_title();
@@ -1799,7 +1805,9 @@ pub fn settings_page() -> ListPage {
         (t("screen.restart"), if edit && row == 5 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
-    ListPage { title: t("screen.settings"), rows: ui_rows(&rows, row, edit), hint: t("screen.click_change_turn_value"), above: false, below: false }
+    let mut rows = ui_rows(&rows, row, edit);
+    rows[3].wait = waiting;
+    ListPage { title: t("screen.settings"), rows, hint: t("screen.click_change_turn_value"), above: false, below: false }
 }
 /// (free, total) bytes of the file system of `path`.
 pub fn fs_space(path: &str) -> Option<(u64, u64)> {
@@ -1874,7 +1882,7 @@ pub fn status_page() -> ListPage {
     let rows = all[top..end]
         .iter()
         .enumerate()
-        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.clone(), color: *col, selected: top + i == cur, editing: false })
+        .map(|(i, (l, v, col))| UiRow { label: l.to_string(), value: v.clone(), color: *col, selected: top + i == cur, editing: false, wait: false })
         .collect();
     ListPage { title: t("screen.status"), rows, hint: t("screen.turn_scroll_click_back"), above: top > 0, below: end < n }
 }
@@ -1883,9 +1891,35 @@ pub fn status_page() -> ListPage {
 pub static WIFI_SETUP: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// The setup page was put away with a click; it comes back when the access point opens again.
 pub static WIFI_SETUP_SEEN: AtomicBool = AtomicBool::new(false);
+/// The hotspot was asked for in the menu and j49-wifi has not done it yet: (open it?, since).
+/// j49-wifi looks every 5 s; until then the row waits and does not take a new click (45 s at
+/// most: with the WiFi switched on first, wpa_supplicant starts again too).
+pub static HOTSPOT_WANT: Mutex<Option<(bool, std::time::Instant)>> = Mutex::new(None);
+/// What j49-update does now (busy= in /run/j49-update.state), for the dial.
+pub static UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
+/// Three dots that grow, for something that is going on (the frame loop draws every 250 to
+/// 500 ms when nobody turns the ring: that is the speed).
+pub fn wait_dots() -> &'static str {
+    // plain full stops: the fonts of the themes have no bullet
+    [".", "..", "...", ""][(ms_since_start() / 500 % 4) as usize]
+}
+/// The line on the dial while something is going on, or None (without the dots: wait_dots()).
+pub fn busy_text() -> Option<String> {
+    let what = match *HOTSPOT_WANT.lock().unwrap() {
+        Some((true, _)) => t("screen.hotspot.opening"),
+        Some((false, _)) => t("screen.hotspot.closing"),
+        None if UPDATE_BUSY.load(Ordering::Relaxed) => t("screen.updating"),
+        None => return None,
+    };
+    Some(what.to_string())
+}
 pub fn spawn_wifi_setup() {
     std::thread::spawn(|| loop {
-        std::thread::sleep(Duration::from_secs(2));
+        // quicker while the menu waits for the hotspot
+        let waiting = HOTSPOT_WANT.lock().unwrap().is_some();
+        std::thread::sleep(Duration::from_millis(if waiting { 500 } else { 2000 }));
+        let busy = std::fs::read_to_string("/run/j49-update.state").map(|s| s.lines().any(|l| l.starts_with("busy="))).unwrap_or(false);
+        UPDATE_BUSY.store(busy, Ordering::Relaxed);
         let s = std::fs::read_to_string("/run/j49-wifi.state").unwrap_or_default();
         let get = |k: &str| s.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('='))).unwrap_or("").trim().to_string();
         let now = if get("mode") == "ap" { Some((get("ssid").chars().take(20).collect::<String>(), get("ip").chars().take(15).collect::<String>())) } else { None };
@@ -1898,6 +1932,14 @@ pub fn spawn_wifi_setup() {
                 wake_frame();
             }
             *g = now;
+        }
+        let open = g.is_some();
+        drop(g);
+        let mut w = HOTSPOT_WANT.lock().unwrap();
+        // done, or j49-wifi did not do it (WiFi off, no access point support): stop waiting
+        if w.map(|(want, since)| want == open || since.elapsed() > Duration::from_secs(45)).unwrap_or(false) {
+            *w = None;
+            wake_frame();
         }
     });
 }
@@ -2114,11 +2156,19 @@ pub fn click(page: &AtomicUsize) {
                 }
                 3 => {
                     // the setup hotspot (j49-wifi does the work): open it now, or close it
-                    if WIFI.load(Ordering::Relaxed) {
-                        let open = WIFI_SETUP.lock().unwrap().is_some();
-                        let _ = std::fs::write("/run/j49-wifi.want", if open { "off\n" } else { "on\n" });
+                    if HOTSPOT_WANT.lock().unwrap().is_some() {
+                        piezo_beep(500.0, 60); // still busy with the last click
                     } else {
-                        piezo_beep(500.0, 60); // WiFi is switched off
+                        let open = WIFI_SETUP.lock().unwrap().is_some();
+                        if !open && !WIFI.swap(true, Ordering::Relaxed) {
+                            // the hotspot needs the WiFi: switch it on first. j49-wifi reads
+                            // wifi= in the settings file, so that is written now, not later.
+                            save_settings();
+                            std::thread::spawn(flush_writes);
+                            wifi_apply(true);
+                        }
+                        let _ = std::fs::write("/run/j49-wifi.want", if open { "off\n" } else { "on\n" });
+                        *HOTSPOT_WANT.lock().unwrap() = Some((!open, std::time::Instant::now()));
                     }
                 }
                 4 => {

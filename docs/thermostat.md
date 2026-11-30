@@ -119,6 +119,12 @@ A dial like the thermostat card of Home Assistant, on the round panel.
   the screen (see the web page below).
 - **Installer:** `--screen install` shows the phase and progress from `/run/install.state`.
 
+**Wait indication on the dial:** in the place of the line with the next step of the schedule, in
+the accent colour with growing dots: HOTSPOT OPENS / HOTSPOT CLOSES (see `j49-wifi` below) and
+UPDATING while `j49-update` works (`busy=` in `/run/j49-update.state`: download, writing,
+checking the new system). Seen on a device on 29 November 2026 (UPDATING, with a state file
+written by hand); the hotspot row is not yet tried on a device.
+
 The panel sleeps (backlight off) after 25 s without input and wakes for the ring, for motion
 reported by the backplate, for a web login question and for `wake` on the FIFO.
 
@@ -338,7 +344,7 @@ way to get one. It looks at `wpa_supplicant` every 5 seconds:
 | Hotspot open for 10 minutes, networks configured | closes it and tries them again (the router may have been off) |
 | "WiFi hotspot" switched on in Settings on the device | opens the hotspot at once, also when a network is joined (the thermostat leaves that network while the hotspot is open) |
 | "WiFi hotspot" switched off there | closes it; it does not open again by itself until the next start |
-| WiFi switched off on the device | no hotspot |
+| WiFi switched off on the device | no hotspot; switching "WiFi hotspot" on switches the WiFi on first |
 
 The hotspot is an extra network in the running `wpa_supplicant` (`mode=2`, name
 `J49-setup-` + the last four characters of the MAC address, channel 6, open) and a file
@@ -348,7 +354,11 @@ thermostat has no WiFi configuration file at all, `j49-wifi` writes an empty one
 `wpa_supplicant` does not start without.
 
 `/run/j49-wifi.state` holds `mode=station|ap`, `ssid=`, `ip=`. The menu row writes `on` or `off`
-into `/run/j49-wifi.want`; `j49-wifi` removes the file when it acted on it. While `mode=ap`, `j49-screen`
+into `/run/j49-wifi.want`; `j49-wifi` removes the file when it acted on it. Until the hotspot is
+open or closed (a few seconds; 45 s at most) the row shows growing dots instead of ON/OFF and
+does not take another click (a low beep), and the dial says HOTSPOT OPENS or HOTSPOT CLOSES.
+When the WiFi was off, the row switches it on first (`wifi=1` in the settings file, written at
+once, because `j49-wifi` reads it there). While `mode=ap`, `j49-screen`
 shows a page with the name of the hotspot and the address (a click puts it away), and
 `j49-sleep` does not suspend.
 

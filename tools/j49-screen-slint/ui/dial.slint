@@ -18,6 +18,10 @@ export struct DialInfo {
     room-text: string,
     now-text: string,
     next-text: string,
+    // something is going on (hotspot, update): next-text says what, in the accent colour
+    busy: bool,
+    // the growing dots after next-text while busy, in a box of fixed width beside it
+    dots: string,
     clock: string,
     wifi-link: int,
     wifi-bars: int,
@@ -98,9 +102,14 @@ export component DialFace inherits Rectangle {
         x: 0px; y: 204px; width: 320px; horizontal-alignment: center;
         text: d.now-text; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
     }
-    Text {
+    next := Text {
         x: 0px; y: 222px; width: 320px; horizontal-alignment: center;
-        text: d.next-text; color: Theme.dim; font-family: Theme.text-font; font-size: 14px;
+        text: d.next-text; color: d.busy ? Theme.accent : Theme.dim; font-family: Theme.text-font; font-size: 14px;
+    }
+    // the dots stand beside the centred text and do not move it
+    if d.busy : Text {
+        x: 160px + next.preferred-width / 2 + 4px; y: 222px;
+        text: d.dots; color: Theme.accent; font-family: Theme.text-font; font-size: 14px;
     }
     // the clock in the disc; the WiFi icon in the gap of the ring at the bottom, as on a watch
     Text {

@@ -33,6 +33,38 @@
 >   `j49-sleep` always sets a wake pattern for these frames (EAPOL, ethertype 0x888e).
 >   **Tried the same day:** with a new group key every two minutes for ten minutes, both
 >   thermostats confirmed each of the five within a second ("group key handshake completed").
+> - **The night of 29 to 30 November 2026**, both thermostats with release
+>   `v2026.11.29-pre3` (the wake pattern for the group key in it). Times in CET; from the logs
+>   of the access points and of the thermostats.
+>   - Thermostat B (the test unit, on a backplate), on the strong access point (signal -51 dBm): on the network the whole night, no
+>     disconnect in the log of the access point, no restart (up for 14.5 hours at 08:30).
+>     Asleep 94 % of the time from 06:45 to 08:30 (the part its log still held).
+>   - Thermostat A (on the wall, heating the house, installed again that evening), on the weaker access point: "disassociated
+>     due to inactivity" at 01:30, 01:38, 03:07 and 03:47, which means the access point got no
+>     frame from it for 5 minutes. Back each time after 2 to 3 minutes, except the last: at
+>     about 03:50 the thermostat started again. **The cause of that restart is not known**: it
+>     was not the restart of `j49-sleep` for a stuck I2C bus (that leaves
+>     `/var/lib/j49/last-i2c-restart`, and there is none), and the log of that time is gone.
+>     After the restart it joined the strong access point and stayed on it (at least until
+>     08:30); asleep 93 % of the time from 06:04 to 08:30.
+>   - Battery (Home Assistant, 5-minute means): thermostat B went down to 3.76 V in the evening while
+>     it was worked on (restarts, tests, screen awake), was back at 3.90 V by 04:00 and stayed
+>     there: asleep, the backplate charges it. Thermostat A was about 3.70 V after its install at
+>     22:30 (3.90 V for a few minutes while it hung on a phone over USB), sank slowly to
+>     3.66 V by 02:00 and then **fast, to 3.45 V at 03:50: the moment it started again**. After
+>     the restart, on the strong access point and asleep, it came back to 3.73 V by 06:00.
+>   - Inferred, not proven: the restart of thermostat A was the battery running too low (a brownout).
+>     The fast fall from 02:00 is the time it lost the weaker access point again and again;
+>     without a network it stays awake longer (three minutes before it sleeps without wake
+>     patterns, a new start of the WiFi firmware at every resume), and awake the backplate
+>     cannot keep the battery up (seen before, 27 November). So a weak access point can empty
+>     the battery within a night.
+>   - Open: why thermostat A goes silent on the weaker access point while thermostat B stays on the strong one.
+>     Against the battery running empty there is now a saving mode (below 3.60 V; see "The
+>     sleep manager"). **The log of a night is lost**: the journal is in memory only and
+>     holds about two hours, because every suspend writes a long kernel warning (drm, about
+>     70 lines) into it. That warning has to go, or the log has to be kept elsewhere, before a
+>     night can be read back.
 > - **A restart of the access point's network throws a sleeping thermostat off**, and it gets
 >   back only when it wakes and then has to connect again: after one such restart on
 >   29 November 2026 one thermostat was back after 8 minutes, the other after 20. Change the
@@ -188,7 +220,8 @@ the saving, since PER and CORE still do not reach retention.
 `tools/j49-sleep`, service `j49-sleep.service`. **On unless switched off** (since 27 November 2026; before that it was off unless enabled): `j49-sleep on|off|status`,
 the switch "Sleep" on the web page (it warns before it switches sleeping off), or the MQTT
 switch "Sleep allowed"
-(`/var/lib/j49/sleep`: `enabled=`, `idle=` 20 s, `max=` 1500 s, `max_heat=` 300 s, `motion=` near).
+(`/var/lib/j49/sleep`: `enabled=`, `idle=` 20 s, `max=` 1500 s, `max_heat=` 300 s, `motion=` near,
+`low_batt=` 3.60 V).
 `wake=mqtt,web,ssh` says what may wake the head unit over WiFi (any of the three; an empty value
 means nothing, the chip stays on the network all the same). After a wake over WiFi `j49-sleep`
 looks for a few seconds at what came in and names the cause `mqtt`, `web`, `ssh` or `ring` (the
@@ -214,6 +247,17 @@ How long: `max`, but at most `max_heat` (default 300 s) while the mode is "heat"
 and at most 0.8 of the MQTT keep-alive (the broker gives up at 1.5 times; `j49-mqtt` pings at
 once after a wake). The default keep-alive is 600 s (480 s of sleep at most) since 27 November
 2026; with the 60 s it was before, a thermostat with a broker set woke every 48 s.
+
+**Battery saving mode** (since 30 November 2026, after the night in the note at the top): below
+`low_batt=` (default 3.60 V; `0` = never) the battery voltage, as Home Assistant gets it, the
+daemon does not wait three minutes for a network before it sleeps, and stays awake at most 10 s
+after a wake. When there is no network then, it switches the WiFi off (wpa_supplicant stopped,
+`wlan0` down; the owner's WiFi switch is not touched), so no resume starts the chip's firmware
+again. Above `low_batt` + 0.10 V the mode ends and the WiFi is switched on again (the same steps
+as the WiFi switch on the screen). With a network the WiFi stays on in the mode. The log says
+when the mode starts and ends; `/run/j49-sleep.state` has `saving=1` while it is on. Tried on a
+device on 30 November 2026 (with `low_batt=4.0`): the mode starts and ends. **Not tried on a
+device:** the WiFi off and on again without a network.
 
 One sleep: wake patterns into the WiFi chip (MQTT broker, port 80, port 22); ttyS2 wake-up on;
 when the backplate is there, a quiet request to `bpd` with wake mask timer + temperature (+ PIR

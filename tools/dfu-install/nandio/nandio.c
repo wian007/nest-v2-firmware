@@ -142,7 +142,10 @@ static unsigned char block[MAXERASE], back[MAXERASE];
 #include <math.h>
 #include "font5x7.h"
 #include "logo.h"
-static unsigned char *fb; static int fb_w, fb_h, fb_bpp, fb_line; static struct fb_var_screeninfo fb_var;
+/* fb is the panel; cv is where px() draws: the panel, or a buffer in RAM while draw() makes a
+ * whole picture (drawn straight on the panel, the background showed black before the logo and
+ * the number came back: a flicker at every new percentage) */
+static unsigned char *fb, *shadow, *cv; static int fb_w, fb_h, fb_bpp, fb_line; static struct fb_var_screeninfo fb_var;
 static char show_title[24] = "", show_text[32] = ""; static int show_base, show_span = 100, show_pct = -1;
 #define C_BG 0x0a0c10
 #define C_TRACK 0x171b24
@@ -162,16 +165,18 @@ static void fb_open(void)
     fb_w = fb_var.xres; fb_h = fb_var.yres; fb_bpp = fb_var.bits_per_pixel; fb_line = fix.line_length;
     fb = mmap(NULL, (size_t)fb_line * fb_h, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (fb == MAP_FAILED) fb = NULL;
+    cv = fb;
+    if (fb) shadow = malloc((size_t)fb_line * fb_h);
     ioctl(fd, FBIOBLANK, 0);
     /* the file stays open: the mapping lives as long as we do */
 }
 static void px(int x, int y, unsigned rgb)
 {
     unsigned r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255, v;
-    if (!fb || x < 0 || y < 0 || x >= fb_w || y >= fb_h) return;
+    if (!cv || x < 0 || y < 0 || x >= fb_w || y >= fb_h) return;
     v = ((r >> (8 - fb_var.red.length)) << fb_var.red.offset) | ((g >> (8 - fb_var.green.length)) << fb_var.green.offset) | ((b >> (8 - fb_var.blue.length)) << fb_var.blue.offset);
-    if (fb_bpp == 16) *(unsigned short *)(fb + y * fb_line + x * 2) = (unsigned short)v;
-    else *(unsigned int *)(fb + y * fb_line + x * 4) = v | 0xff000000u;
+    if (fb_bpp == 16) *(unsigned short *)(cv + y * fb_line + x * 2) = (unsigned short)v;
+    else *(unsigned int *)(cv + y * fb_line + x * 4) = v | 0xff000000u;
 }
 static void text_at(int x, int y, const char *s, int scale, unsigned rgb)
 {
@@ -216,6 +221,7 @@ static void draw(int pct)
     if (pct > 100) pct = 100;
     if (!strcmp(show_title, "DONE")) ring = C_OK;
     if (!strcmp(show_title, "ERROR")) ring = C_ERR;
+    if (shadow) cv = shadow;
     cx = fb_w / 2; cy = fb_h / 2; r_out = (fb_w < fb_h ? fb_w : fb_h) / 2 - 8; r_in = r_out - 14;
     for (y = 0; y < fb_h; y++) for (x = 0; x < fb_w; x++) {
         float dx = x + 0.5f - cx, dy = y + 0.5f - cy, d2 = dx * dx + dy * dy; unsigned c = C_BG;
@@ -231,6 +237,10 @@ static void draw(int pct)
     text_mid(cy + 8, show_title[0] ? show_title : show_logo == logo_rescue ? "RESCUE" : "INSTALLER", 2, C_TEXT);
     if (show_pct >= 0 || pct > 0) { snprintf(num, sizeof num, "%d%%", pct); text_mid(cy + 28, num, 4, C_TEXT); }
     text_mid(cy + 60, show_text, 2, C_DIM);
+    if (shadow) {
+        memcpy(fb, shadow, (size_t)fb_line * fb_h); /* the whole picture in one go */
+        cv = fb;
+    }
     show_pct = pct;
 }
 /* One line of small text low on the screen, without drawing the rest again: what nandio is

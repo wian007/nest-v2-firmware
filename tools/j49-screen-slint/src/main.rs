@@ -157,7 +157,7 @@ impl Ui {
         let rows: Vec<RowData> = p
             .rows
             .into_iter()
-            .map(|r| RowData { label: r.label.into(), value: r.value.into(), value_color: color(r.color), selected: r.selected, editing: r.editing })
+            .map(|r| RowData { label: r.label.into(), value: r.value.into(), value_color: color(r.color), selected: r.selected, editing: r.editing, wait: r.wait })
             .collect();
         // the same model, changed row by row: a new model every frame made the whole list new
         use slint::Model;
@@ -222,7 +222,9 @@ impl Ui {
             off_text: t("screen.off").into(),
             room_text: d.room_text.into(),
             now_text: d.now_text.into(),
-            next_text: d.next_text.unwrap_or_default().into(),
+            busy: busy_text().is_some(),
+            dots: if busy_text().is_some() { wait_dots().into() } else { Default::default() },
+            next_text: busy_text().or(d.next_text).unwrap_or_default().into(),
             clock: d.clock.unwrap_or_default().into(),
             wifi_link: d.wifi_link,
             wifi_bars: d.wifi_bars,

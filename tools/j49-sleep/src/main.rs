@@ -17,6 +17,7 @@
 // max=<longest sleep in s, 1500>, max_heat=<longest sleep while the mode is "heat", 300>,
 // wifi_elp=off|on (off: keep the WiFi chip out of its deepest sleep state, see wifi_no_elp),
 // wake=mqtt,web,ssh (what may wake the head unit over WiFi; any of the three, or none),
+// low_batt=<volts, 3.60; 0 = never>: below it the battery saving mode (see saving()),
 // motion=near|on|off: what movement wakes the head unit.
 // near (the default): only somebody close to the thermostat (the near sensor). on: also movement
 // anywhere in the room (the far sensor), which on a wall in a living room is most of the evening.
@@ -68,6 +69,7 @@ struct Cfg {
     wifi_elp: bool, // let the WiFi chip use its deepest sleep state in suspend
     motion: bool,     // any movement sensor wakes
     motion_far: bool, // also the far one (the whole room)
+    low_batt: f32,    // the saving mode starts below this battery voltage (0: never)
 }
 fn read_cfg() -> Cfg {
     let m = kv(SETTINGS);
@@ -79,6 +81,7 @@ fn read_cfg() -> Cfg {
         wifi_elp: m.get("wifi_elp").map(|v| v == "on").unwrap_or(false),
         motion: m.get("motion").map(|v| v != "off").unwrap_or(true),
         motion_far: m.get("motion").map(|v| v == "on").unwrap_or(false),
+        low_batt: m.get("low_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.60).clamp(0.0, 4.0),
     }
 }
 fn set_enabled(on: bool) {
@@ -116,8 +119,49 @@ fn mqtt_keepalive() -> Option<u64> {
     Some(num(&m, "keepalive").filter(|k| *k >= 10).unwrap_or(600)) // the default of j49-mqtt
 }
 
+/// The battery voltage, as j49-mqtt gives it to Home Assistant (the ADC of the power chip).
+fn battery_volts() -> Option<f32> {
+    let mv: f32 = std::fs::read_to_string("/sys/bus/iio/devices/iio:device0/in_voltage0_input").ok()?.trim().parse().ok()?;
+    Some(mv * 3.0 / 1000.0).filter(|v| *v > 2.0)
+}
+/// Above the start of the saving mode by this much before it ends: no going to and fro.
+const SAVE_HYSTERESIS: f32 = 0.10;
+/// The battery saving mode: on below low_batt, off again above low_batt + 0.10 V.
+///
+/// Why (the night of 29 to 30 November 2026, docs/sleep-j49.md): a thermostat that lost a weak
+/// access point again and again stayed awake much longer (three minutes without a network
+/// before it sleeps, a new start of the WiFi firmware at every resume). Awake, the backplate
+/// cannot keep the battery up: it fell from 3.66 to 3.45 V in two hours and the board started
+/// again. In the saving mode it does not wait for a network, and without a network the WiFi
+/// is switched off until the battery is back, so no resume starts the chip again.
+fn saving(c: &Cfg, was: bool) -> bool {
+    if c.low_batt <= 0.0 {
+        return false;
+    }
+    match battery_volts() {
+        Some(v) if was => v < c.low_batt + SAVE_HYSTERESIS,
+        Some(v) => v < c.low_batt,
+        None => was,
+    }
+}
+/// WiFi off or on for the saving mode (not the owner's switch in the settings: that stays).
+fn saving_wifi(on: bool) {
+    let run = |a: &[&str]| { let _ = Command::new(a[0]).args(&a[1..]).status(); };
+    if on {
+        // the same steps as the WiFi switch of the screen (wifi_apply in j49-screen)
+        run(&["ip", "link", "set", "wlan0", "up"]);
+        run(&["systemctl", "reset-failed", "wpa_supplicant@wlan0"]);
+        run(&["systemctl", "restart", "wpa_supplicant@wlan0"]);
+        run(&["systemctl", "restart", "systemd-networkd"]);
+    } else {
+        run(&["systemctl", "stop", "wpa_supplicant@wlan0"]);
+        run(&["ip", "link", "set", "wlan0", "down"]);
+    }
+}
+
 /// Why the head unit must stay awake now (a short key), or None and how long it may sleep.
-fn blocker(c: &Cfg, awake_since: Instant) -> Result<u64, &'static str> {
+/// `save`: the battery saving mode (no wait for a network, a shorter time awake after a wake).
+fn blocker(c: &Cfg, awake_since: Instant, save: bool) -> Result<u64, &'static str> {
     if !c.enabled {
         return Err("disabled");
     }
@@ -125,7 +169,7 @@ fn blocker(c: &Cfg, awake_since: Instant) -> Result<u64, &'static str> {
     if uptime < 120 {
         return Err("boot");
     }
-    if awake_since.elapsed() < Duration::from_secs(c.idle) {
+    if awake_since.elapsed() < Duration::from_secs(if save { c.idle.min(10) } else { c.idle }) {
         return Err("just-woke");
     }
     if kv("/run/j49-screen.state").get("asleep").map(|v| v != "1").unwrap_or(true) {
@@ -175,7 +219,7 @@ fn blocker(c: &Cfg, awake_since: Instant) -> Result<u64, &'static str> {
         return Err("wifi-setup");
     }
     let wifi_wanted = num(&kv("/var/lib/j49-screen/settings"), "wifi").unwrap_or(1) != 0;
-    if wifi_wanted && own_ip().is_none() && awake_since.elapsed() < Duration::from_secs(180) {
+    if wifi_wanted && !save && own_ip().is_none() && awake_since.elapsed() < Duration::from_secs(180) {
         return Err("wifi");
     }
     if let Some(ka) = mqtt_keepalive() {
@@ -271,9 +315,9 @@ fn wake_reason() -> String {
         "unknown".into()
     }
 }
-fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: &str) {
+fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: &str, save: bool) {
     let tmp = format!("{STATE}.tmp");
-    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nt={}\n", unix_now())).is_ok() {
+    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nt={}\n", save as u8, unix_now())).is_ok() {
         let _ = std::fs::rename(&tmp, STATE);
     }
 }
@@ -398,25 +442,49 @@ fn run() {
     let mut awake_since = Instant::now();
     let (mut sleeps, mut last_slept, mut last_wake) = (0u32, 0u64, String::new());
     let mut last_why = "";
+    let mut save = false; // the battery saving mode
+    let mut wifi_off = false; // switched off by the saving mode
     loop {
         let c = read_cfg();
-        match blocker(&c, awake_since) {
+        let now = saving(&c, save);
+        if now != save {
+            let v = battery_volts().map(|v| format!("{v:.2} V")).unwrap_or_else(|| "?".into());
+            println!("{}", if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
+            save = now;
+        }
+        // In the saving mode the WiFi goes off when there is no network (each try costs the
+        // battery), and on again when the mode ends. With a network it stays: on the network
+        // the chip costs little and Home Assistant can still reach the thermostat.
+        let wifi_wanted = num(&kv("/var/lib/j49-screen/settings"), "wifi").unwrap_or(1) != 0;
+        if save && !wifi_off && wifi_wanted && own_ip().is_none() && awake_since.elapsed() > Duration::from_secs(30) {
+            println!("saving mode: no network, WiFi off until the battery is back");
+            saving_wifi(false);
+            wifi_off = true;
+        }
+        if wifi_off && (!save || !wifi_wanted) {
+            if wifi_wanted {
+                println!("WiFi on again");
+                saving_wifi(true);
+            }
+            wifi_off = false;
+        }
+        match blocker(&c, awake_since, save) {
             Err(why) => {
                 if why != last_why && c.enabled {
                     println!("awake: {why}");
                 }
                 last_why = why;
-                write_state("awake", why, sleeps, last_slept, &last_wake);
+                write_state("awake", why, sleeps, last_slept, &last_wake, save);
                 std::thread::sleep(Duration::from_secs(2));
             }
             Ok(secs) => {
                 last_why = "";
-                write_state("asleep", "", sleeps, last_slept, &last_wake);
+                write_state("asleep", "", sleeps, last_slept, &last_wake, save);
                 // j49-mqtt looks at this file every 2 s: give it the time to tell the broker that
                 // the device goes to sleep, or Home Assistant would never show it
                 if mqtt_keepalive().is_some() {
                     std::thread::sleep(Duration::from_millis(2600));
-                    if blocker(&c, awake_since).is_err() {
+                    if blocker(&c, awake_since, save).is_err() {
                         continue; // something came up in the meantime
                     }
                 }
@@ -426,7 +494,7 @@ fn run() {
                     last_wake = reason;
                 }
                 awake_since = Instant::now();
-                write_state("awake", "just-woke", sleeps, last_slept, &last_wake);
+                write_state("awake", "just-woke", sleeps, last_slept, &last_wake, save);
             }
         }
     }
@@ -479,5 +547,16 @@ mod tests {
         assert_eq!(m.get("enabled").map(|s| s.as_str()), Some("on"));
         assert_eq!(num(&m, "idle"), Some(5));
         assert_eq!(num(&m, "max"), Some(99999));
+    }
+    #[test]
+    fn saving_mode_has_a_margin() {
+        // the decision without a battery reading keeps what it was
+        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 0.0 };
+        assert!(!saving(&c, true)); // 0 = never
+        let on = |v: f32, was: bool, low: f32| if was { v < low + SAVE_HYSTERESIS } else { v < low };
+        assert!(on(3.55, false, 3.60));
+        assert!(!on(3.65, false, 3.60));
+        assert!(on(3.65, true, 3.60)); // stays on until 3.70
+        assert!(!on(3.71, true, 3.60));
     }
 }

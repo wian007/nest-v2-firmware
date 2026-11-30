@@ -7,6 +7,8 @@ export struct RowData {
     value-color: color,
     selected: bool,
     editing: bool,
+    // value is a row of growing dots: in a box of fixed width, left aligned, so nothing moves
+    wait: bool,
 }
 export struct ListInfo {
     title: string,
@@ -61,8 +63,9 @@ export component ListFace inherits Rectangle {
                 text: r.label; color: r.selected ? Theme.strong : Theme.text; font-family: Theme.text-font; font-size: 16px;
             }
             Text {
+                width: r.wait ? 24px : self.preferred-width;
                 vertical-alignment: center;
-                horizontal-alignment: right;
+                horizontal-alignment: r.wait ? left : right;
                 text: r.value; color: r.value-color; font-family: Theme.text-font; font-size: 16px;
             }
         }
