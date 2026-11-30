@@ -27,6 +27,9 @@ cp "$HERE/theme.html" "$OUT/"
 mkdir -p "$OUT/preview" "$OUT/themes"
 cp "$HERE"/preview/* "$OUT/preview/"
 cp "$HERE/../themes/default.theme" "$OUT/themes/"
+# the fonts a theme can name (tools/themes/fonts/make-fonts.py), loaded by the preview when chosen
+mkdir -p "$OUT/fonts"
+cp "$HERE"/../themes/fonts/*.ttf "$HERE/../themes/fonts/fonts.txt" "$OUT/fonts/"
 if [ "${2:-}" = "--images" ]; then
     D="$HERE/../dfu-install"
     ROOTFS="${J49_ROOTFS:-$(ls -1t "$HERE"/../../build/tmp/deploy/images/nest-j49/*.rootfs.jffs2 2>/dev/null | head -n 1 || true)}"

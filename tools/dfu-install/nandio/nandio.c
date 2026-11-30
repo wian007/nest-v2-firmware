@@ -499,7 +499,7 @@ static void cmd_check(const char *name)
     say("OK %d %d", data, failed);
 }
 /* ---- small files in a jffs2 partition ---- */
-#define FILEMAX 65536
+#define FILEMAX (512 * 1024) /* a font of a theme can be some hundred kB (Cabin Sketch 250 kB) */
 static unsigned char filebuf[FILEMAX];
 /* The place of <path> in partition p: mounted on the device, a plain directory in a test. */
 static int fs_open(struct part *p, int rw, const char *path, char *full, size_t max)

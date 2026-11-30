@@ -121,6 +121,10 @@ assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
   assert.equal(await svc.getFile("root0", "x/nvs.bin"), null);
   await svc.putFile("root0", "x/nvs.bin", nvs);
   assert(same(await svc.getFile("root0", "x/nvs.bin"), nvs));
+  // a font of a theme is some hundred kB (FILEMAX of nandio)
+  const font = rnd(300 * 1024);
+  await svc.putFile("root0", "j49-persist/rootfs/var/lib/j49/themes/fonts/x.ttf", font);
+  assert(same(await svc.getFile("root0", "j49-persist/rootfs/var/lib/j49/themes/fonts/x.ttf"), font));
   assert.deepEqual(await svc.check("spl1"), { data: 2, failed: 0 });
 
   // the backup back: everything is as it was, the loader partition was not written

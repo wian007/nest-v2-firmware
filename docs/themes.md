@@ -156,6 +156,27 @@ own in Slint (`docs/skins.md`).
 
 ## Fonts
 
+Twenty-eight fonts can be chosen, all from Google Fonts under the SIL Open Font License. Only
+two are in the system of the thermostat (Sora and Outfit, in `/usr/share/j49/themes/fonts/`);
+the others are on the site of the theme maker (`fonts/`, the list `fonts.txt`), and only the
+fonts a theme names go to the thermostat, with the theme, into `/var/lib/j49/themes/fonts/`:
+the installer page writes them in step 7, and the web page of the thermostat fetches them from
+the site (so the browser needs the internet; the thermostat does not) when a theme is uploaded
+or sent from the theme maker. Fonts the new theme does not name are removed. The theme maker
+offers them all, and its preview loads a font when you choose it:
+
+- for the numbers: Orbitron, Rajdhani, Oswald, Bebas Neue, Teko, Chakra Petch, Space Grotesk,
+  Exo 2, Share Tech Mono, Barlow Condensed, Sora (digits only);
+- for text: Inter, Manrope, Poppins, Quicksand, Nunito, Lexend, Comfortaa, Montserrat, Outfit;
+- artistic: Cabin Sketch (sketched letters), Architects Daughter and Patrick Hand (pencil),
+  Dancing Script, Great Vibes and Parisienne (fountain pen), Caveat and Gochi Hand (handwriting).
+  The pen fonts are beautiful for the numbers; small text in capitals (the screen's texts are)
+  is harder to read in them.
+
+Each is one weight and cut down to Latin with its accents (15 to 60 kB; Cabin Sketch 250 kB).
+`tools/themes/fonts/make-fonts.py` makes them from Google Fonts; add a line there for another one.
+A font of your own goes as below.
+
 A font is a TrueType file (`.ttf`) in the folder `fonts/` next to the themes:
 `/var/lib/j49/themes/fonts/` for your own, `/usr/share/j49/themes/fonts/` for the installed ones.
 Name the file in the theme, for example `font_display=orbitron.ttf`.

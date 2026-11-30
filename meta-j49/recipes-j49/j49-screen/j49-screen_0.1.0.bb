@@ -61,7 +61,9 @@ do_install:append() {
 	install -m 0644 ${UNPACKDIR}/themes/*.theme ${D}${datadir}/j49/themes/
 	# the fonts a theme names (font_display=, font_text=): TrueType files, read at run time
 	install -d ${D}${datadir}/j49/themes/fonts
-	install -m 0644 ${UNPACKDIR}/themes/fonts/*.ttf ${D}${datadir}/j49/themes/fonts/
+	# only the two built-in fonts: the other fonts of the themes come with the theme that names
+	# them (/var/lib/j49/themes/fonts, written by the installer page or the web page)
+	install -m 0644 ${UNPACKDIR}/themes/fonts/sora.ttf ${UNPACKDIR}/themes/fonts/outfit.ttf ${D}${datadir}/j49/themes/fonts/
 	# the program of the image is the Slint skin
 	mv ${D}${bindir}/j49-screen-slint ${D}${bindir}/j49-screen
 	# starts the owner's skin when there is one that fits (docs/skins.md), else j49-screen

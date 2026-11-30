@@ -437,6 +437,7 @@ impl Skin for SlintSkin {
                 P_MENU => ui.list(menu_page()),
                 P_STATUS => ui.list(status_page()),
                 P_SETTINGS => ui.list(settings_page()),
+                P_UPDATE => ui.list(update_page()),
                 P_LANG => {
                     let row = ROW.load(std::sync::atomic::Ordering::Relaxed) as usize;
                     let items: Vec<LangItem> = languages()

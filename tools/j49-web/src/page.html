@@ -416,10 +416,31 @@ $("d-splash").onchange = async () => {
 // A theme file: uploaded here, or sent by the theme maker (https://wian007.github.io/...) as
 // #theme=<base64> in the address of this page (a page on https may not ask a thermostat on the
 // home network itself; it can only open this page).
+// The fonts a theme names are not in the system (only the two built-in ones are): this page
+// fetches them from the site of the theme maker and gives them to the thermostat first. The
+// browser needs the internet for it; the thermostat does not.
+const FONT_SITE = "https://wian007.github.io/nest-v2-firmware/fonts/";
+const BUILTIN_FONTS = ["sora.ttf", "outfit.ttf"];
+async function putFonts(text) {
+  const names = [...new Set(["font_display", "font_text"].map(k => (text.match(new RegExp("^" + k + "=(.*)$", "m")) || [, ""])[1].trim()))]
+    .filter(n => /^[a-z0-9-]+\.ttf$/.test(n) && !BUILTIN_FONTS.includes(n));
+  for (const n of names) {
+    say(T("theme.font_fetch").replace("{font}", n), "");
+    let data;
+    try { const r = await fetch(FONT_SITE + n); if (!r.ok) throw new Error(r.status); data = await r.arrayBuffer(); }
+    catch (e) { throw new Error(T("theme.font_failed").replace("{font}", n)); }
+    const r = await fetch("/api/font?file=" + encodeURIComponent(n), { method: "POST", body: data, credentials: "same-origin", headers: { "X-J49": "1", "Content-Type": "application/octet-stream" } });
+    if (r.status === 401) { showLogin(); throw new Error(T("err.not_logged_in")); }
+    if (!r.ok) { let j = {}; try { j = await r.json(); } catch (x) {} throw new Error(j.message || (T("err.generic") + " " + r.status)); }
+  }
+}
 async function putTheme(text, ask) {
   const name = (text.match(/^name=(.*)$/m) || [, ""])[1].trim();
   if (ask && !confirm(T("theme.from_maker").replace("{name}", name || "?"))) return;
-  try { const r = await api("POST", "/api/theme", text); await loadUi(); say(r.message || T("theme.done"), "ok"); } catch (e) { say(e.message, "err"); }
+  try {
+    await putFonts(text);
+    const r = await api("POST", "/api/theme", text); await loadUi(); say(r.message || T("theme.done"), "ok");
+  } catch (e) { say(e.message, "err"); }
 }
 $("th-up").onclick = () => $("th-file").click();
 $("th-file").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await putTheme(await f.text(), false); };

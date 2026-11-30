@@ -1,0 +1,29 @@
+# The fonts of the themes: file<TAB>kind<TAB>name. Made by make-fonts.py; see LICENSES.md.
+sora.ttf	numbers	Sora (numbers only)
+outfit.ttf	text	Outfit
+orbitron.ttf	numbers	Orbitron
+rajdhani.ttf	numbers	Rajdhani
+oswald.ttf	numbers	Oswald
+bebas-neue.ttf	numbers	Bebas Neue
+teko.ttf	numbers	Teko
+chakra-petch.ttf	numbers	Chakra Petch
+space-grotesk.ttf	numbers	Space Grotesk
+exo-2.ttf	numbers	Exo 2
+share-tech-mono.ttf	numbers	Share Tech Mono
+barlow-condensed.ttf	numbers	Barlow Condensed
+inter.ttf	text	Inter
+manrope.ttf	text	Manrope
+poppins.ttf	text	Poppins
+quicksand.ttf	text	Quicksand
+nunito.ttf	text	Nunito
+lexend.ttf	text	Lexend
+comfortaa.ttf	text	Comfortaa
+montserrat.ttf	text	Montserrat
+cabin-sketch.ttf	art	Cabin Sketch
+architects-daughter.ttf	art	Architects Daughter
+patrick-hand.ttf	art	Patrick Hand
+dancing-script.ttf	art	Dancing Script
+great-vibes.ttf	art	Great Vibes
+parisienne.ttf	art	Parisienne
+caveat.ttf	art	Caveat
+gochi-hand.ttf	art	Gochi Hand

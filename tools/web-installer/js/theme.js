@@ -3,7 +3,7 @@
 // (tools/j49-theme-preview -> preview/). The result is a .theme file: it goes to a thermostat
 // with the installer page (step 7) or by hand into /var/lib/j49/themes/.
 import { LANGS } from "./flags.js";
-import init, { render, scenes, variables } from "../preview/j49_theme_preview.js";
+import init, { render, scenes, variables, add_font } from "../preview/j49_theme_preview.js";
 
 const $ = id => document.getElementById(id);
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private window */ } } };
@@ -14,7 +14,16 @@ async function getText(url) { const r = await fetch(url, { cache: "no-store" });
 
 // the colours of a theme, in the order of the default theme
 const COLOURS = ["bg", "bg2", "surface", "surface2", "line", "dim", "text", "strong", "accent", "accent2", "heat", "ok", "error", "info"];
-const FONTS = ["sora.ttf", "outfit.ttf"];
+let FONTS = ["sora.ttf", "outfit.ttf"];   // the font files of the themes (fonts/fonts.txt)
+let FONT_INFO = {};                        // file -> [kind, name]
+const fontsLoaded = new Set(["sora.ttf", "outfit.ttf"]); // these two are built into the preview
+/** Load a font file into the preview when it is not there yet; then draw again. */
+async function ensureFont(file) {
+  if (!ready || !file || fontsLoaded.has(file)) return;
+  fontsLoaded.add(file);
+  try { const r = await fetch("fonts/" + file); if (r.ok) add_font(file, new Uint8Array(await r.arrayBuffer())); } catch (e) { fontsLoaded.delete(file); }
+  draw();
+}
 const DRAFT = "j49.theme.draft";
 let base = {};   // the default theme
 let th = {};     // the theme being made
@@ -291,6 +300,7 @@ function load(values, its = []) {
   th.splash_text = (th.splash_text || "").slice(0, 8);
   delete th.item;
   fill();
+  ensureFont(th.font_display); ensureFont(th.font_text);
   renderList();
 }
 
@@ -314,6 +324,19 @@ function changed(keep = true) {
   requestAnimationFrame(() => { pending = false; draw(); });
 }
 
+function fontOptions() {
+  for (const id of ["k-font_display", "k-font_text"]) {
+    const sel = $(id); const cur = sel.value; sel.textContent = "";
+    const want = id === "k-font_display" ? "numbers" : "text";
+    // the fonts made for this use first, then the others
+    for (const group of [want, want === "numbers" ? "text" : "numbers", "art"]) {
+      const g = document.createElement("optgroup"); g.label = T("tm.fonts." + group);
+      for (const f of FONTS.filter(f => (FONT_INFO[f] || [])[0] === group)) { const o = document.createElement("option"); o.value = f; o.textContent = FONT_INFO[f][1]; g.appendChild(o); }
+      sel.appendChild(g);
+    }
+    sel.value = cur || th[id.slice(2)];
+  }
+}
 function paint(canvas, key) {
   const px = render(themeText(), key, lang);
   const img = new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), 320, 320);
@@ -339,13 +362,13 @@ function build() {
     input.oninput = () => { th[k] = input.value.slice(1).toLowerCase(); h.textContent = th[k]; changed(); };
     box.appendChild(row);
   }
-  for (const id of ["k-font_display", "k-font_text"]) for (const f of FONTS) { const o = document.createElement("option"); o.value = f; o.textContent = f.replace(".ttf", ""); $(id).appendChild(o); }
+  fontOptions();
   $("k-name").oninput = e => { th.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 _-]/g, "").slice(0, 16); changed(); };
   $("k-style").onchange = e => { th.style = e.target.value; changed(); };
   $("k-dial").oninput = e => { th.dial = e.target.value; $("o-dial").textContent = th.dial + " px"; changed(); };
   $("k-splash_text").oninput = e => { th.splash_text = e.target.value.slice(0, 8); changed(); };
-  $("k-font_display").onchange = e => { th.font_display = e.target.value; changed(); };
-  $("k-font_text").onchange = e => { th.font_text = e.target.value; changed(); };
+  $("k-font_display").onchange = e => { th.font_display = e.target.value; changed(); ensureFont(th.font_display); };
+  $("k-font_text").onchange = e => { th.font_text = e.target.value; changed(); ensureFont(th.font_text); };
   $("save").onclick = () => {
     if (!th.name.trim()) { say(T("tm.need_name"), "bad"); $("k-name").focus(); return; }
     const a = document.createElement("a");
@@ -388,6 +411,7 @@ async function setLang(code) {
   document.title = T("tm.title");
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = T(e.dataset.t));
   document.querySelectorAll("#scenes button").forEach(b => b.textContent = T("tm.scene." + b.dataset.scene));
+  fontOptions();
   renderList();
   if (ready) draw();
 }
@@ -399,6 +423,10 @@ for (const [code, flag] of Object.entries(LANGS)) {
   $("flags").appendChild(b);
 }
 try { fallback = parse(await getText("lang/en.txt")); } catch (e) { fallback = {}; }
+try {
+  const list = (await getText("fonts/fonts.txt")).split("\n").filter(l => l && !l.startsWith("#")).map(l => l.split("\t"));
+  if (list.length) { FONTS = list.map(l => l[0]); FONT_INFO = Object.fromEntries(list.map(l => [l[0], [l[1], l[2]]])); }
+} catch (e) { FONT_INFO = { "sora.ttf": ["numbers", "Sora"], "outfit.ttf": ["text", "Outfit"] }; }
 build();
 base = parse(await getText("themes/default.theme"));
 base.name = "";
@@ -423,6 +451,7 @@ try {
   ready = true;
   $("loading").hidden = true;
   draw();
+  ensureFont(th.font_display); ensureFont(th.font_text);
 } catch (e) {
   $("loading").textContent = T("tm.no_preview") + " (" + e.message + ")";
 }

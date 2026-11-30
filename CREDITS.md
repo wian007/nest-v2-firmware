@@ -24,8 +24,11 @@ This project stands on the work of others. Thank you.
 
 ## Fonts
 
-See [tools/themes/fonts/LICENSES.md](tools/themes/fonts/LICENSES.md): Sora and Outfit (their Project
-Authors, through Google Fonts).
+See [tools/themes/fonts/LICENSES.md](tools/themes/fonts/LICENSES.md): Sora, Outfit, Orbitron,
+Rajdhani, Oswald, Bebas Neue, Teko, Chakra Petch, Space Grotesk, Exo 2, Share Tech Mono, Barlow
+Condensed, Inter, Manrope, Poppins, Quicksand, Nunito, Lexend, Comfortaa, Montserrat, Cabin Sketch,
+Architects Daughter, Patrick Hand, Dancing Script, Great Vibes, Parisienne, Caveat and Gochi Hand (their
+Project Authors, through Google Fonts; SIL Open Font License 1.1).
 
 ## Flags
 

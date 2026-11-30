@@ -1525,6 +1525,7 @@ pub const P_CONFIRM: usize = 5;
 pub const P_SPLASH: usize = 6;
 pub const P_WIFI: usize = 7; // the WiFi setup access point is open (j49-wifi): what to do
 pub const P_LANG: usize = 8; // no language chosen yet (a first start): choose one
+pub const P_UPDATE: usize = 9; // Settings > Updates: the version, look for a new one, install it
 pub const SPLASH_MS: u64 = 2500;
 
 /// What the dial shows, gathered in one place. J49_DEMO=1 gives sample values (screenshots on a
@@ -1799,7 +1800,7 @@ pub fn menu_page() -> ListPage {
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
 // The theme is not here either: it is chosen at the install and changed on the web page of the
 // thermostat (an uploaded theme file) or from the theme maker.
-pub const SETTINGS_ROWS: u32 = 6;
+pub const SETTINGS_ROWS: u32 = 7;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1815,12 +1816,143 @@ pub fn settings_page() -> ListPage {
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
-        (t("screen.restart"), if edit && row == 4 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.updates"), ">", c::dim()),
+        (t("screen.restart"), if edit && row == 5 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     let mut rows = ui_rows(&rows, row, edit);
     rows[3].wait = waiting;
     ListPage { title: t("screen.settings"), rows, hint: t("screen.click_change_turn_value"), above: false, below: false }
+}
+// ---- Settings > Updates: j49-update does the work, as for the web page ----
+pub const UPDATE_ROWS: u32 = 6;
+const UPDATE_CONF: &str = "/var/lib/j49/update";
+/// prerelease= in the settings of j49-update: test versions are offered too
+fn update_pre() -> bool {
+    std::fs::read_to_string(UPDATE_CONF).map(|s| s.lines().any(|l| l.trim() == "prerelease=on")).unwrap_or(false)
+}
+fn set_update_pre(on: bool) {
+    let old = std::fs::read_to_string(UPDATE_CONF).unwrap_or_default();
+    let mut out: String = old.lines().filter(|l| !l.trim_start().starts_with("prerelease=")).map(|l| format!("{l}\n")).collect();
+    out.push_str(&format!("prerelease={}\n", if on { "on" } else { "off" }));
+    write_now(UPDATE_CONF, &out);
+}
+const UPDATE_STATE: &str = "/run/j49-update.state";
+const UPDATER: &str = "/usr/bin/j49-update";
+/// `j49-update check --now` runs (started from this page)
+static UPDATE_CHECKING: AtomicBool = AtomicBool::new(false);
+/// A version as short as the row allows: v2026.11.30-pre2 -> 11.30-pre2
+fn short_version(v: &str) -> String {
+    let b = v.as_bytes();
+    if b.len() > 6 && b[0] == b'v' && b[1..5].iter().all(|c| c.is_ascii_digit()) && b[5] == b'.' {
+        v[6..].to_string()
+    } else {
+        v.trim_start_matches('v').to_string()
+    }
+}
+fn update_state() -> std::collections::HashMap<String, String> {
+    std::fs::read_to_string(UPDATE_STATE)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+pub fn update_page() -> ListPage {
+    let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
+    let st = update_state();
+    let has = Path::new(UPDATER).exists();
+    // what runs: from the last check, else from what j49-update noted at the install, else the commit
+    let noted = std::fs::read_to_string("/var/lib/j49/update.installed").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("version=").map(|v| v.trim().to_string())));
+    let installed = st.get("installed").cloned().or(noted).filter(|v| !v.is_empty() && !v.starts_with('(')).map(|v| short_version(&v)).unwrap_or_else(|| {
+        std::fs::read_to_string("/etc/j49-release").ok().and_then(|r| r.lines().find_map(|l| l.strip_prefix("commit=").map(|c| c.chars().take(8).collect()))).unwrap_or_else(|| "--".into())
+    });
+    let latest = st.get("latest").cloned().unwrap_or_default();
+    let newer = st.get("newer").map(|v| v == "yes").unwrap_or(false);
+    let busy = st.contains_key("busy");
+    let checking = UPDATE_CHECKING.load(Ordering::Relaxed);
+    let error = st.contains_key("error");
+    let (latest_v, latest_c): (String, u32) = if !has {
+        ("--".into(), c::dim())
+    } else if checking {
+        (wait_dots().into(), c::dim())
+    } else if error && latest.is_empty() {
+        (t("screen.update_error").into(), c::error())
+    } else if latest.is_empty() {
+        ("--".into(), c::dim())
+    } else if newer {
+        (short_version(&latest), c::ok())
+    } else {
+        (t("screen.up_to_date").into(), c::dim())
+    };
+    let install_v: String = if busy {
+        wait_dots().into()
+    } else if edit && row == 4 {
+        t("screen.click_yes").into()
+    } else if newer {
+        short_version(&latest)
+    } else {
+        "--".into()
+    };
+    let pre = on_off(update_pre());
+    let rows: [(&str, &str, u32); UPDATE_ROWS as usize] = [
+        (t("screen.version"), installed.as_str(), c::text()),
+        (t("screen.latest"), latest_v.as_str(), latest_c),
+        (t("screen.test_versions"), pre.0, pre.1),
+        (t("screen.check"), if checking { wait_dots() } else { "" }, c::text()),
+        (t("screen.install"), install_v.as_str(), if newer && !busy { c::heat() } else { c::dim() }),
+        (t("screen.back"), "", c::dim()),
+    ];
+    let mut rows = ui_rows(&rows, row, edit);
+    rows[1].wait = checking;
+    rows[3].wait = checking;
+    rows[4].wait = busy;
+    ListPage { title: t("screen.updates"), rows, hint: t("screen.turn_move_click_choose"), above: false, below: false }
+}
+/// A click on the Updates page.
+fn update_click(page: &AtomicUsize, row: u32) {
+    let st = update_state();
+    let has = Path::new(UPDATER).exists();
+    match row {
+        2 => {
+            // test versions on or off, and look again with the new choice
+            set_update_pre(!update_pre());
+            update_click(page, 3);
+        }
+        3 => {
+            if !has || UPDATE_CHECKING.swap(true, Ordering::Relaxed) {
+                piezo_beep(500.0, 60);
+                return;
+            }
+            std::thread::spawn(|| {
+                let _ = std::process::Command::new(UPDATER).args(["check", "--now"]).output();
+                UPDATE_CHECKING.store(false, Ordering::Relaxed);
+                wake_frame();
+            });
+        }
+        4 => {
+            let newer = st.get("newer").map(|v| v == "yes").unwrap_or(false);
+            let latest = st.get("latest").cloned().unwrap_or_default();
+            if !has || !newer || latest.is_empty() || st.contains_key("busy") {
+                piezo_beep(500.0, 60);
+            } else if EDIT.swap(false, Ordering::Relaxed) {
+                // on its own, as the web page does: the install ends in a restart
+                let mut args = vec!["/usr/bin/j49-update".to_string(), "install".into(), latest];
+                if let Some(from) = st.get("latest_from").filter(|f| f.starts_with("https://")) {
+                    args.push(format!("--from={from}"));
+                }
+                let _ = std::process::Command::new("setsid").args(&args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            } else {
+                EDIT.store(true, Ordering::Relaxed); // ask first: the next click installs, a turn cancels
+            }
+        }
+        5 => {
+            EDIT.store(false, Ordering::Relaxed);
+            ROW.store(4, Ordering::Relaxed); // the cursor back on "Updates" in the settings
+            page.store(P_SETTINGS, Ordering::Relaxed);
+        }
+        _ => {}
+    }
 }
 /// (free, total) bytes of the file system of `path`.
 pub fn fs_space(path: &str) -> Option<(u64, u64)> {
@@ -2185,6 +2317,10 @@ pub fn click(page: &AtomicUsize) {
                     }
                 }
                 4 => {
+                    ROW.store(0, Ordering::Relaxed);
+                    page.store(P_UPDATE, Ordering::Relaxed);
+                }
+                5 => {
                     if edit {
                         save_settings();
                         flush_writes();
@@ -2199,6 +2335,7 @@ pub fn click(page: &AtomicUsize) {
                 }
             }
         }
+        P_UPDATE => update_click(page, row),
         P_CONFIRM => {
             web_answer(CONFIRM_YES.load(Ordering::Relaxed));
             page.store(P_DIAL, Ordering::Relaxed);
@@ -2288,6 +2425,15 @@ pub fn turn(page: &AtomicUsize, step: i32) {
                 piezo_beep(800.0 + v as f32 * 240.0, 30);
             } else {
                 EDIT.store(false, Ordering::Relaxed); // a turn cancels the restart question
+            }
+        }
+        P_UPDATE => {
+            EDIT.store(false, Ordering::Relaxed); // a turn cancels the install question
+            let old = ROW.load(Ordering::Relaxed) as i32;
+            let new = (old + step).clamp(0, UPDATE_ROWS as i32 - 1);
+            ROW.store(new as u32, Ordering::Relaxed);
+            if new != old {
+                piezo_beep(1300.0, 15);
             }
         }
         P_CONFIRM => {
@@ -2453,6 +2599,7 @@ pub fn run(the_skin: &'static dyn Skin) {
         "menu" => P_MENU,
         "status" => P_STATUS,
         "settings" => P_SETTINGS,
+        "update" => P_UPDATE,
         "install" => P_INSTALL,
         "splash" => P_SPLASH,
         "lang" => P_LANG,
@@ -2616,6 +2763,12 @@ pub fn run(the_skin: &'static dyn Skin) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn short_versions() {
+        assert_eq!(short_version("v2026.11.30-pre2"), "11.30-pre2");
+        assert_eq!(short_version("v1.2"), "1.2");
+        assert_eq!(short_version("abc"), "abc");
+    }
     #[test]
     fn writer_keeps_only_the_newest() {
         let dir = std::env::temp_dir().join(format!("j49-writer-{}", std::process::id()));

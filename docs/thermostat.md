@@ -114,7 +114,13 @@ A dial like the thermostat card of Home Assistant, on the round panel.
   movement, light, battery, uptime, free memory and flash, system slot (`ROOT0` or `ROOT1`),
   version, kernel.
 - **Settings:** brightness, volume, WiFi on/off, WiFi hotspot on/off (see `j49-wifi` below),
-  theme, restart (asks first), back. The language is not here: see below.
+  updates, restart (asks first), back. The language and the theme are not here: they are chosen
+  at the install (see below and `docs/themes.md`).
+- **Updates** (Settings > Updates): the version that runs, the newest one there is, test versions
+  on/off (`prerelease=` of `j49-update`), look now (`j49-update check --now`), install (asks
+  first: the next click installs, a turn cancels; it runs as from the web page, and the dial says
+  UPDATING until the restart), back. Versions are shown without the `v` and the year
+  (`11.30-pre2`).
 - **Web login:** when a browser asks to log in, the code and the choices REFUSE / ALLOW take over
   the screen (see the web page below).
 - **Installer:** `--screen install` shows the phase and progress from `/run/install.state`.

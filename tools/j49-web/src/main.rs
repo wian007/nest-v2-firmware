@@ -191,6 +191,16 @@ fn install_theme(file: &str, text: &str) -> bool {
     if file != "default" && !write_atomic(&format!("/var/lib/j49/themes/{file}.theme"), text, 0o644) {
         return false;
     }
+    // the fonts this theme does not name are not needed any more
+    let keep = theme_fonts(text);
+    if let Ok(rd) = std::fs::read_dir(p(FONT_DIR)) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if !keep.contains(&n) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     set_keys(UI_FILE, &[("theme", file.to_string())], 0o644)
 }
 /// splash=<style> from the page. (Not the language: it is chosen on the installer page. Not the
@@ -216,6 +226,45 @@ const LOGIN_SECS: u64 = 60; // the question stays on the device this long (j49-s
 const SESSION_SECS: u64 = 24 * 3600;
 // a theme file with a dial of its own (item= lines) can be some kilobytes
 const MAX_BODY: usize = 32768;
+// ---- the fonts of a theme: only the ones it names are on the thermostat ----
+const FONT_DIR: &str = "/var/lib/j49/themes/fonts";
+const FONT_MAX: usize = 1 << 20;
+/// A font file name as the themes use it: letters, digits and -, ending in .ttf.
+fn font_name_ok(n: &str) -> bool {
+    n.len() <= 48 && n.ends_with(".ttf") && n[..n.len() - 4].chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && n.len() > 4
+}
+/// The font files a theme names (font_display=, font_text=).
+fn theme_fonts(text: &str) -> Vec<String> {
+    let m = kv_text(text);
+    ["font_display", "font_text"].iter().filter_map(|k| m.get(*k).cloned()).filter(|n| font_name_ok(n)).collect()
+}
+/// One font file for a theme, sent by the page (which fetched it from the theme maker's site):
+/// a TrueType file, kept in /var/lib/j49/themes/fonts.
+fn receive_font(s: &mut TcpStream, r: &Req, file: &str) -> Result<(), String> {
+    if !font_name_ok(file) {
+        return Err(tw("err.bad_value").into());
+    }
+    let mut body = r.rest.clone();
+    body.truncate(r.len);
+    let mut buf = vec![0u8; 16384];
+    while body.len() < r.len {
+        let n = s.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&buf[..n.min(r.len - body.len())]);
+    }
+    // TrueType (0x00010000 or "true") or OpenType ("OTTO")
+    if body.len() != r.len || body.len() < 12 || !(body.starts_with(&[0, 1, 0, 0]) || body.starts_with(b"true") || body.starts_with(b"OTTO")) {
+        return Err(tw("err.font.bad").into());
+    }
+    let _ = std::fs::create_dir_all(p(FONT_DIR));
+    let path = p(&format!("{FONT_DIR}/{file}"));
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, &body).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())?;
+    eprintln!("font {file} put on the thermostat ({} bytes)", body.len());
+    Ok(())
+}
 // ---- a skin: an own build of the screen program (docs/skins.md) ----
 const SKIN_DIR: &str = "/var/lib/j49/skin";
 const SKIN_MAX: usize = 24 << 20;
@@ -1091,7 +1140,8 @@ fn read_request(s: &mut TcpStream) -> Option<Req> {
     let headers: HashMap<String, String> =
         lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect();
     let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
-    if method == "POST" && path == "/api/skin" && len <= SKIN_MAX {
+    let bare = path.split('?').next().unwrap_or("");
+    if method == "POST" && ((bare == "/api/skin" && len <= SKIN_MAX) || (bare == "/api/font" && len <= FONT_MAX)) {
         let rest = buf[head_end + 4..].to_vec();
         return Some(Req { method, path, headers, body: String::new(), rest, len });
     }
@@ -1322,6 +1372,14 @@ fn handle(mut s: TcpStream) {
             }
             Err(e) => msg(&mut s, "400 Bad Request", &e),
         },
+        ("POST", "/api/font") => {
+            let q = r.path.split_once('?').map(|x| x.1).unwrap_or("");
+            let file = q.split('&').find_map(|kv| kv.strip_prefix("file=")).unwrap_or("").to_string();
+            match receive_font(&mut s, &r, &file) {
+                Ok(()) => msg(&mut s, "200 OK", "ok"),
+                Err(e) => msg(&mut s, "400 Bad Request", &e),
+            }
+        }
         ("POST", "/api/theme-default") => {
             if install_theme("default", "") {
                 msg(&mut s, "200 OK", tw("theme.done"))
@@ -1502,6 +1560,8 @@ mod tests {
         assert_eq!(check_theme("name=Ocean Blue\naccent=3da9fc\n").map(|t| t.0), Ok("ocean-blue".to_string()));
         assert_eq!(check_theme("name=DEFAULT\nitem=ring r=150\n").map(|t| t.0), Ok("own".to_string()));
         assert!(check_theme("name=X\nfoo=bar\n").is_err());
+        assert_eq!(theme_fonts("font_display=orbitron.ttf\nfont_text=../x.ttf\n"), vec!["orbitron.ttf".to_string()]);
+        assert!(font_name_ok("great-vibes.ttf") && !font_name_ok("A.ttf") && !font_name_ok("x.otf") && !font_name_ok(".ttf"));
         assert!(check_ui("splash=flame").is_ok() && check_ui("splash=castle").is_err());
         assert!(j.contains("\"splash\":\"logo\"") && j.contains("\"id\":\"default\""));
         assert!(check_ui("theme=../etc").is_err() && check_ui("theme=nope").is_err() && check_ui("").is_err());

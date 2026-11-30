@@ -5,11 +5,38 @@
 | `default.font` | this project (the built-in 5x7 font of the program, for a skin of your own) | GPL-3.0-only, as the rest of the repository |
 | `sora.ttf` | Sora SemiBold, <https://fonts.google.com/specimen/Sora>. A modified version: one weight, cut down to digits and a few signs. | SIL Open Font License 1.1 (below) |
 | `outfit.ttf` | Outfit Regular, <https://fonts.google.com/specimen/Outfit>. A modified version: one weight, cut down to Latin. | SIL Open Font License 1.1 (below) |
+| `orbitron.ttf` | Orbitron, <https://fonts.google.com/specimen/Orbitron>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `rajdhani.ttf` | Rajdhani, <https://fonts.google.com/specimen/Rajdhani>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `oswald.ttf` | Oswald, <https://fonts.google.com/specimen/Oswald>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `bebas-neue.ttf` | Bebas Neue, <https://fonts.google.com/specimen/Bebas+Neue>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `teko.ttf` | Teko, <https://fonts.google.com/specimen/Teko>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `chakra-petch.ttf` | Chakra Petch, <https://fonts.google.com/specimen/Chakra+Petch>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `space-grotesk.ttf` | Space Grotesk, <https://fonts.google.com/specimen/Space+Grotesk>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `exo-2.ttf` | Exo 2, <https://fonts.google.com/specimen/Exo+2>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `share-tech-mono.ttf` | Share Tech Mono, <https://fonts.google.com/specimen/Share+Tech+Mono>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `barlow-condensed.ttf` | Barlow Condensed, <https://fonts.google.com/specimen/Barlow+Condensed>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `inter.ttf` | Inter, <https://fonts.google.com/specimen/Inter>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `manrope.ttf` | Manrope, <https://fonts.google.com/specimen/Manrope>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `poppins.ttf` | Poppins, <https://fonts.google.com/specimen/Poppins>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `quicksand.ttf` | Quicksand, <https://fonts.google.com/specimen/Quicksand>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `nunito.ttf` | Nunito, <https://fonts.google.com/specimen/Nunito>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `lexend.ttf` | Lexend, <https://fonts.google.com/specimen/Lexend>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `comfortaa.ttf` | Comfortaa, <https://fonts.google.com/specimen/Comfortaa>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `montserrat.ttf` | Montserrat, <https://fonts.google.com/specimen/Montserrat>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `cabin-sketch.ttf` | Cabin Sketch, <https://fonts.google.com/specimen/Cabin+Sketch>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `architects-daughter.ttf` | Architects Daughter, <https://fonts.google.com/specimen/Architects+Daughter>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `patrick-hand.ttf` | Patrick Hand, <https://fonts.google.com/specimen/Patrick+Hand>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `dancing-script.ttf` | Dancing Script, <https://fonts.google.com/specimen/Dancing+Script>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `great-vibes.ttf` | Great Vibes, <https://fonts.google.com/specimen/Great+Vibes>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `parisienne.ttf` | Parisienne, <https://fonts.google.com/specimen/Parisienne>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `caveat.ttf` | Caveat, <https://fonts.google.com/specimen/Caveat>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
+| `gochi-hand.ttf` | Gochi Hand, <https://fonts.google.com/specimen/Gochi+Hand>. A modified version: one weight, cut down to Latin (make-fonts.py). | SIL Open Font License 1.1 (below) |
 
-`default.font` is a dump of the built-in font (`--dump-font`). `sora.ttf` and `outfit.ttf` are
+`default.font` is a dump of the built-in font (`--dump-font`). `make-fonts.py` makes the other
+`.ttf` files from Google Fonts and the list `fonts.txt`. `sora.ttf` and `outfit.ttf` are
 also built into the program, as the fonts to fall back on.
 
-## SIL Open Font License 1.1 (Sora, Outfit)
+## SIL Open Font License 1.1 (all the .ttf files)
 
 The licence text is the same for these fonts; each has its own copyright line, in the font file
 (the name table). Below is the text of one of them.

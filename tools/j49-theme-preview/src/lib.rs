@@ -73,7 +73,7 @@ struct State {
 }
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
 
-fn register(data: &'static [u8]) -> Option<String> {
+fn register(data: Vec<u8>) -> Option<String> {
     use slint::fontique_012::fontique;
     let mut collection = slint::fontique_012::shared_collection();
     let fonts = collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(data)), None);
@@ -89,7 +89,7 @@ fn state() -> State {
     win.set_size(slint::PhysicalSize::new(W as u32, W as u32));
     let screen = Screen::new().unwrap();
     screen.show().unwrap();
-    let families = FONTS.iter().filter_map(|(file, data)| register(data).map(|f| (file.to_string(), f))).collect();
+    let families = FONTS.iter().filter_map(|(file, data)| register(data.to_vec()).map(|f| (file.to_string(), f))).collect();
     let rows = Rc::new(slint::VecModel::default());
     State { win, screen, families, rows, face_rows: Rc::new(slint::VecModel::default()) }
 }
@@ -111,6 +111,26 @@ fn rgb(m: &HashMap<String, String>, k: &str) -> u32 {
 }
 fn color(c: u32) -> slint::Color {
     slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+/// Make a font file of the themes (fonts/<file> of the site) known to the preview. Returns its
+/// family name, or an empty text when it is not a font.
+#[wasm_bindgen]
+pub fn add_font(file: &str, data: Vec<u8>) -> String {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let st = s.get_or_insert_with(state);
+        if let Some(f) = st.families.get(file) {
+            return f.clone();
+        }
+        match register(data) {
+            Some(f) => {
+                st.families.insert(file.to_string(), f.clone());
+                f
+            }
+            None => String::new(),
+        }
+    })
 }
 
 /// The scenes, one per line: key<TAB>description.
@@ -273,6 +293,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                         row(t("volume"), "5".into(), text, false),
                         row(t("wifi"), t("on"), ok, false),
                         row(t("hotspot"), t("off"), dim, false),
+                        row(t("updates"), ">".into(), dim, false),
                         row(t("restart"), "".into(), rgb(&m, "error"), true),
                         row(t("back"), "".into(), dim, false),
                     ]
@@ -356,6 +377,15 @@ mod tests {
     fn dump() {
         let dir = std::env::var("J49_DUMP").unwrap();
         for (k, _) in SCENES {
+            // J49_FONT_DIR: the fonts the theme names, from that folder (as the theme maker loads them)
+            if let Ok(dir) = std::env::var("J49_FONT_DIR") {
+                for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.ends_with(".ttf") {
+                        add_font(&n, std::fs::read(e.path()).unwrap());
+                    }
+                }
+            }
             let px = render(&std::env::var("J49_THEME_TEXT").unwrap_or_default(), k, "nl");
             let mut f = format!("P6 {W} {W} 255\n").into_bytes();
             for c in px.chunks(4) {
