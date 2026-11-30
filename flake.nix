@@ -25,6 +25,8 @@
         rustToolchain = with fenix.packages.${system}; combine [
           stable.rustc stable.cargo stable.rust-std stable.rust-src stable.rustfmt stable.clippy
           targets.${rustTarget}.stable.rust-std
+          # the theme preview of the installer page (tools/j49-theme-preview)
+          targets.wasm32-unknown-unknown.stable.rust-std
         ];
       in {
         # Build the Yocto image in the official Yocto container via kas-container

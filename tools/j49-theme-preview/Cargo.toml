@@ -1,0 +1,27 @@
+[package]
+name = "j49-theme-preview"
+version = "0.1.0"
+edition = "2021"
+description = "The screen of the J49 thermostat in the browser (WebAssembly), for the theme maker: the same Slint pages and ring as j49-screen-slint, with example data"
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "unstable-fontique-012"] }
+# the same version as the wasm-bindgen-cli that build.sh uses (they must match)
+wasm-bindgen = "=0.2.130"
+
+# for the tests on a PC: fontconfig looked for at run time, as in j49-screen-slint
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+i-slint-common = { version = "=1.19.1", features = ["fontconfig-dlopen"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

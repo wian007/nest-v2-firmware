@@ -25,6 +25,10 @@ it controls the heating by itself, and it is reached over the home network.
 **Install: <https://wian007.github.io/nest-v2-firmware/>** (the installer page; it makes a backup
 first and can put it back). Guide: [docs/install.md](docs/install.md).
 
+**Make a theme: <https://wian007.github.io/nest-v2-firmware/theme.html>** (the theme maker: the
+screen of the thermostat in the browser; save the theme as a file and choose it on the installer
+page). Guide: [docs/themes.md](docs/themes.md).
+
 ## Supported hardware
 
 At the moment **only the UK/EU version** of the 2nd-generation thermostat is supported:

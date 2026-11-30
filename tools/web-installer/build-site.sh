@@ -22,6 +22,11 @@ mkdir -p "$OUT/js" "$OUT/lang"
 cp "$HERE/index.html" "$OUT/"
 cp "$HERE"/js/*.js "$OUT/js/"
 cp "$HERE"/lang/*.txt "$OUT/lang/"
+# the theme maker: its page, the preview (tools/j49-theme-preview/build.sh) and the default theme
+cp "$HERE/theme.html" "$OUT/"
+mkdir -p "$OUT/preview" "$OUT/themes"
+cp "$HERE"/preview/* "$OUT/preview/"
+cp "$HERE/../themes/default.theme" "$OUT/themes/"
 if [ "${2:-}" = "--images" ]; then
     D="$HERE/../dfu-install"
     ROOTFS="${J49_ROOTFS:-$(ls -1t "$HERE"/../../build/tmp/deploy/images/nest-j49/*.rootfs.jffs2 2>/dev/null | head -n 1 || true)}"

@@ -11,10 +11,7 @@ const FORCE_WEBUSB = new URLSearchParams(location.search).has("webusb") || /Andr
 const $ = id => document.getElementById(id);
 // The languages, each with its flag as a small drawing (flag emoji do not show on Windows).
 // To add one: a file lang/<code>.txt and an entry here.
-const LANGS = {
-  en: '<svg viewBox="0 0 60 40"><rect width="60" height="40" fill="#012169"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0L60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0V40M0 20H60" stroke="#fff" stroke-width="12"/><path d="M30 0V40M0 20H60" stroke="#c8102e" stroke-width="7"/></svg>',
-  nl: '<svg viewBox="0 0 60 40"><rect width="60" height="40" fill="#fff"/><rect width="60" height="13.4" fill="#ae1c28"/><rect y="26.6" width="60" height="13.4" fill="#21468b"/></svg>',
-};
+import { LANGS } from "./flags.js";
 // The USB serial gadget of the rescue kernel (Linux g_serial).
 const SERIAL_FILTER = { usbVendorId: 0x0525, usbProductId: 0xa4a7 };
 // Where the loaders go in RAM (tools/dfu-install/session1-stock.sh).
@@ -59,6 +56,7 @@ async function setLang(code) {
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = T(e.dataset.t));
   $("flags").setAttribute("aria-label", T("language"));
   paintDevLang();
+  paintDevTheme();
   if (mode) paintFiles();
 }
 // The language of the thermostat: chosen here, written with the system in step 7. It is this
@@ -74,6 +72,32 @@ function paintDevLang() {
   const ask = document.createElement("option"); ask.value = "ask"; ask.textContent = T("sys.lang.ask"); sel.appendChild(ask);
   sel.value = cur;
   sel.onchange = () => { devLangChosen = true; };
+}
+// The theme of the thermostat: a .theme file chosen here (made with theme.html), written with
+// the system in step 7 into the part of scratch that the new system copies at its first start.
+// Kept in this browser until then, for the case that the page is loaded again in between.
+const THEME_DIR_J49 = "j49-persist/rootfs/var/lib/j49/themes/";
+function devTheme() { try { return JSON.parse(store.get("j49.devtheme") || "null"); } catch (e) { return null; } }
+function paintDevTheme() {
+  const t = devTheme();
+  $("dev-theme-name").textContent = t ? t.name + " (" + t.file + ".theme)" : T("sys.theme.default");
+  $("dev-theme-clear").hidden = !t;
+}
+function setupDevTheme() {
+  $("dev-theme-pick").onclick = () => $("dev-theme").click();
+  $("dev-theme-clear").onclick = () => { store.set("j49.devtheme", ""); paintDevTheme(); };
+  $("dev-theme").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    const text = await f.text();
+    const v = parse(text);
+    const colours = ["bg", "surface", "text", "accent", "heat"].filter(k => /^#?[0-9a-fA-F]{6}$/.test(v[k] || ""));
+    if (f.size > 16384 || !colours.length) { alert(T("sys.theme.bad")); return; }
+    const file = (f.name.replace(/\.theme$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "my-theme").slice(0, 24);
+    if (file === "default") { alert(T("sys.theme.bad")); return; }
+    store.set("j49.devtheme", JSON.stringify({ file, name: (v.name || file).slice(0, 16), text }));
+    paintDevTheme();
+  };
 }
 // ---------- small helpers ----------
 function log(line) { const p = $("log"); p.textContent += line + "\n"; p.scrollTop = p.scrollHeight; }
@@ -414,7 +438,12 @@ async function runSys() {
   // the system does not have the file yet, so it never undoes a later choice.)
   if (svc.parts.find(p => p.name === "scratch")) {
     const lang = $("dev-lang").value;
-    await svc.putFile("scratch", UI_FILE_J49, new TextEncoder().encode(lang in LANGS ? "lang=" + lang + "\n" : "\n"));
+    const theme = devTheme();
+    if (theme) {
+      await svc.putFile("scratch", THEME_DIR_J49 + theme.file + ".theme", new TextEncoder().encode(theme.text));
+      log("theme of the thermostat: " + theme.name + " (" + theme.file + ".theme)");
+    }
+    await svc.putFile("scratch", UI_FILE_J49, new TextEncoder().encode((lang in LANGS ? "lang=" + lang + "\n" : "") + (theme ? "theme=" + theme.file + "\n" : "") || "\n"));
     log("language of the thermostat: " + (lang in LANGS ? lang : "asked at its first start"));
   }
   await svc.show("DONE", 100, 0, T("panel.system"));
@@ -454,6 +483,7 @@ for (const [code, flag] of Object.entries(LANGS)) {
   b.dataset.lang = code; b.innerHTML = flag; b.onclick = () => setLang(code);
   $("flags").appendChild(b);
 }
+setupDevTheme();
 try { fallback = parse(await getText("lang/en.txt")); } catch (e) { fallback = {}; }
 await setLang(store.get("j49.lang") || ((navigator.language || "en").slice(0, 2)));
 // the name of each language, in that language, for screen readers and as a tooltip
