@@ -37,7 +37,7 @@ project.
 |---|---|---|
 | `j49-image-nest-j49.rootfs.jffs2` | 27630156 | `c87ba195a7e73fac4d7437d26ddb660787c39bfb8d11c59a42b52c28c2b43dad` |
 | `nest-service-uImage` | 2832584 | `4033ae60f34285e6ad34048b35b2e28fd3a59bf865bc8a46bbe24041fa3c715a` |
-| `release.json` | 64 | `56f2d17a9b1fe5774025d86cb088157b7af9ba7aea9c07bae630c3eff0ff00e4` |
+| `release.json` | 59 | `1db295301a48dc1faeef006afde95e3ae8d63b9446b4f16c976c3c8c0c527beb` |
 | `u-boot.bin` | 246572 | `52aa039f5b36d8cd5108e6bbb69f5dbd60a5c3750404c8d3fbc721d53721ccf0` |
 | `u-boot-nest-j49.uimg` | 548584 | `ae7a0fd748eb7671626593a56a00396f8494296d0f76a4f2528f29444d221cd2` |
 | `uImage-j49-a` | 4963657 | `903f864e93be913212db250c8d8be487251981eec15f52c80fdc5ef74c8fbabc` |
