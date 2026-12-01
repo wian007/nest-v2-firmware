@@ -103,7 +103,7 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.11.30-pre3`. Its kernel is that of
+The installer page installs release `v2026.11.30`. Its kernel is that of
 `v2026.11.30-pre2` with the installer program changed (larger files: the fonts of a theme). Its
 programs ran on two thermostats. Not yet tried on a thermostat: putting a theme with its fonts on
 from its web page or from the theme maker (that needs a login confirmed on the device), and an

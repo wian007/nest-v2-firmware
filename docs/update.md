@@ -142,3 +142,15 @@ repositories.
   whoever controls the repository controls the update.
 - No update entity in Home Assistant yet.
 - The kernel is a separate order without a fall back (see "The kernel").
+
+## Names of versions
+
+- A **release** is named after the day it was built: `vYYYY.MM.DD`, a second one that day
+  `vYYYY.MM.DD.2`. It is a normal release on GitHub.
+- A **test version** is `vYYYY.MM.DD-preN` and is marked as a pre-release on GitHub.
+
+`j49-update` does not read the name: what makes a version a test version is the pre-release mark
+of the release (the field `prerelease` of the GitHub or Gitea API). Test versions are offered
+only with `prerelease=on` in `/var/lib/j49/update` (Test versions in Settings > Updates on the
+thermostat, or on its web page). A version is newer when its name differs from what runs and it
+was published after this system was built.
