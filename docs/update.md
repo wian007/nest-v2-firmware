@@ -1,7 +1,12 @@
 # Updates over the network (j49-update)
 
+**State (1 December 2026):** updates over the network were done on two thermostats, from the
+web page, with `j49-update install`, and from the Updates menu on the thermostat (Settings >
+Updates), each time written into the other slot, started as a trial and confirmed by itself.
+The newest release is `v2026.11.30`; see "Names of versions" at the end.
+
 **State (28 November 2026): one update was done on a thermostat.** From a build of that evening
-(running from `root0`) to release `v2026.11.28-pre3`, started from the web page of the
+(running from `root0`) to the test version `v2026.11.28-pre3`, started from the web page of the
 thermostat: downloaded, checked, written into `root1` and read back; the thermostat restarted
 into it as a trial and confirmed it two minutes later ("root1 confirmed as the active system").
 The language, the thermostat settings and the WiFi network were carried over, and MQTT
@@ -73,7 +78,7 @@ What it does, in this order:
    the same. The new kernel starts at the next restart.
 
 **State (29 November 2026):** done on one thermostat. The correction bytes of a `boot0` that
-U-Boot had written were reproduced exactly (2423 pages). The kernel of release
+U-Boot had written were reproduced exactly (2423 pages). The kernel of the test version
 `v2026.11.28-pre3` was then written to `boot0` over the network, and the thermostat started
 with it.
 

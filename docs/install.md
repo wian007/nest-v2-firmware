@@ -17,9 +17,12 @@ switches real heating.
   wrote (another error correction layout). The installer now fetches the WiFi calibration and
   erases the partition `scratch` while the stock kernel still runs; with that it installed.
 
-The installer page installs release `v2026.11.27-pre3`: that is the set of files these
-installs were done with. A release `v2026.11.27-pre4` exists; its files were not run on a
-thermostat as a set.
+The installer page installs the newest release (`v2026.11.30` on 1 December 2026). Releases
+are named after the day they were built (`vYYYY.MM.DD`); test versions are `vYYYY.MM.DD-preN`
+and marked as pre-releases. All versions are on the
+[releases page](https://github.com/wian007/nest-v2-firmware/releases); see
+[update.md](update.md#names-of-versions). (The installs above were done with the test version
+`v2026.11.27-pre3`.)
 
 This software is not ready for daily use: on a backplate the battery runs empty and sleeping
 is not reliable ([sleep-j49.md](sleep-j49.md)).
