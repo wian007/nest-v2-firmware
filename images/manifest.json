@@ -3,6 +3,6 @@
   "ubootram": {"file": "u-boot.bin", "size": 246572, "sha256": "52aa039f5b36d8cd5108e6bbb69f5dbd60a5c3750404c8d3fbc721d53721ccf0"},
   "service": {"file": "nest-service-uImage", "size": 2832584, "sha256": "4033ae60f34285e6ad34048b35b2e28fd3a59bf865bc8a46bbe24041fa3c715a"},
   "uboot": {"file": "u-boot-nest-j49.uimg", "size": 548584, "sha256": "ae7a0fd748eb7671626593a56a00396f8494296d0f76a4f2528f29444d221cd2"},
-  "kernel": {"file": "uImage-j49-a", "size": 4963657, "sha256": "903f864e93be913212db250c8d8be487251981eec15f52c80fdc5ef74c8fbabc"},
-  "rootfs": {"file": "j49-image-nest-j49.rootfs.jffs2", "size": 27630156, "sha256": "c87ba195a7e73fac4d7437d26ddb660787c39bfb8d11c59a42b52c28c2b43dad"}
+  "kernel": {"file": "uImage-j49-a", "size": 4961833, "sha256": "b84da977038ae70c456e2db9a5fd848195fff8a96f5412ed1520e8b04fcd3f8e"},
+  "rootfs": {"file": "j49-image-nest-j49.rootfs.jffs2", "size": 27648248, "sha256": "294b48be3a84441d2a3996966f50d7404283fdb20d099b50bf56f8869ef33d95"}
 }
