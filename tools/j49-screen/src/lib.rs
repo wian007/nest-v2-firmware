@@ -994,6 +994,9 @@ pub const MODE_NAMES: [&str; 4] = ["off", "heat", "cool", "auto"];
 pub static HVAC_MODES: AtomicU32 = AtomicU32::new(0b0011);
 /// The cool target (mode cool, and the upper target of mode auto), in tenths.
 pub static COOL_X10: AtomicI32 = AtomicI32::new(240);
+/// Cooling over MQTT (cool_virtual): a backplate that cannot cool still offers cool and auto;
+/// the thermostat decides when it would cool and reports it, nothing is switched (docs/hvac.md).
+pub static COOL_VIRTUAL: AtomicBool = AtomicBool::new(false);
 /// In mode auto the cool target stays this far above the heat target (tenths; bpd: AUTO_GAP).
 pub const AUTO_GAP_X10: i32 = 15;
 fn set_mode(m: u32) {
@@ -1032,6 +1035,7 @@ pub fn load_thermostat() {
         let v = v.trim();
         match k.trim() {
             "mode" => set_mode(MODE_NAMES.iter().position(|n| *n == v || (v == "heat_cool" && *n == "auto")).unwrap_or(0) as u32),
+            "cool_virtual" => COOL_VIRTUAL.store(v == "on", Ordering::Relaxed),
             "cool_setpoint" => {
                 if let Ok(f) = v.parse::<f32>() {
                     COOL_X10.store(((f * 10.0).round() as i32).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10), Ordering::Relaxed)
@@ -1125,6 +1129,7 @@ pub fn save_thermostat() {
     let mine = [
         ("mode", MODE_NAMES[HVAC_MODE.load(Ordering::Relaxed) as usize % 4].to_string()),
         ("cool_setpoint", format!("{:.1}", COOL_X10.load(Ordering::Relaxed) as f32 / 10.0)),
+        ("cool_virtual", if COOL_VIRTUAL.load(Ordering::Relaxed) { "on".to_string() } else { "off".to_string() }),
         ("setpoint", format!("{:.1}", SETPOINT_X10.load(Ordering::Relaxed) as f32 / 10.0)),
         ("offset", format!("{:.1}", OFFSET_X10.load(Ordering::Relaxed) as f32 / 10.0)),
         ("frost", format!("{:.1}", FROST_X10.load(Ordering::Relaxed) as f32 / 10.0)),
@@ -1853,7 +1858,7 @@ pub fn menu_page() -> ListPage {
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
 // The theme is not here either: it is chosen at the install and changed on the web page of the
 // thermostat (an uploaded theme file) or from the theme maker.
-pub const SETTINGS_ROWS: u32 = 7;
+pub const SETTINGS_ROWS: u32 = 8;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1864,13 +1869,15 @@ pub fn settings_page() -> ListPage {
     }
     let b = format!("{}%", BRIGHT.load(Ordering::Relaxed) * 100 / 120);
     let vol = format!("{}", VOLUME.load(Ordering::Relaxed));
+    let (cv, cvc) = on_off(COOL_VIRTUAL.load(Ordering::Relaxed));
     let rows: [(&str, &str, u32); SETTINGS_ROWS as usize] = [
         (t("screen.brightness"), b.as_str(), c::text()),
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
+        (t("screen.cool_mqtt"), cv, cvc),
         (t("screen.updates"), ">", c::dim()),
-        (t("screen.restart"), if edit && row == 5 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.restart"), if edit && row == 6 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     let mut rows = ui_rows(&rows, row, edit);
@@ -2001,7 +2008,7 @@ fn update_click(page: &AtomicUsize, row: u32) {
         }
         5 => {
             EDIT.store(false, Ordering::Relaxed);
-            ROW.store(4, Ordering::Relaxed); // the cursor back on "Updates" in the settings
+            ROW.store(5, Ordering::Relaxed); // the cursor back on "Updates" in the settings
             page.store(P_SETTINGS, Ordering::Relaxed);
         }
         _ => {}
@@ -2375,10 +2382,25 @@ pub fn click(page: &AtomicUsize) {
                     }
                 }
                 4 => {
+                    // cooling over MQTT on or off; off leaves cool and auto: back to heat
+                    let on = !COOL_VIRTUAL.fetch_xor(true, Ordering::Relaxed);
+                    // a backplate that cools by itself (a US one with Y1) does not need this
+                    let cools = std::fs::read_to_string("/run/bpd/hvac").map(|t| t.lines().any(|l| l == "equipment=us")).unwrap_or(false);
+                    if on {
+                        HVAC_MODES.fetch_or(0b1100, Ordering::Relaxed);
+                    } else if !cools {
+                        HVAC_MODES.fetch_and(!0b1100, Ordering::Relaxed);
+                        if matches!(HVAC_MODE.load(Ordering::Relaxed), MODE_COOL | MODE_AUTO) {
+                            set_mode(MODE_HEAT);
+                        }
+                    }
+                    save_thermostat();
+                }
+                5 => {
                     ROW.store(0, Ordering::Relaxed);
                     page.store(P_UPDATE, Ordering::Relaxed);
                 }
-                5 => {
+                6 => {
                     if edit {
                         save_settings();
                         flush_writes();

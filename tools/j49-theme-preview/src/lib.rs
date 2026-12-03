@@ -293,6 +293,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                         row(t("volume"), "5".into(), text, false),
                         row(t("wifi"), t("on"), ok, false),
                         row(t("hotspot"), t("off"), dim, false),
+                        row(t("cool_mqtt"), t("off"), dim, false),
                         row(t("updates"), ">".into(), dim, false),
                         row(t("restart"), "".into(), rgb(&m, "error"), true),
                         row(t("back"), "".into(), dim, false),

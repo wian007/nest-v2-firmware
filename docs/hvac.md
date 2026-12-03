@@ -18,11 +18,13 @@ what it tells about itself; please send it.
 
 The thermostat offers the modes the equipment allows (`/run/bpd/hvac`, `modes=` as bits: 1 off,
 2 heat, 4 cool, 8 auto). The EU backplate heats only. **Cooling over MQTT**
-(`cool_virtual=on` in `/var/lib/j49/thermostat`, on the web page under Thermostat): on a
+(`cool_virtual=on` in `/var/lib/j49/thermostat`; on the thermostat under Settings > Cooling via
+MQTT, and on the web page under Thermostat): on a
 backplate that cannot cool, the modes Cool and Auto are offered all the same, the thermostat
 decides when it would cool and publishes it over MQTT (`climate/action` = `cooling`; in Home
 Assistant the action of the climate entity), and nothing is switched. For an air conditioner of
-your own, driven by an automation.
+your own, driven by an automation. Switching it off while the mode is Cool or Auto puts the mode
+back to Heat.
 
 ## Equipment and what is switched
 

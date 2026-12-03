@@ -1264,8 +1264,16 @@ fn handle(mut s: TcpStream) {
             msg(&mut s, "200 OK", tw("logged_out"))
         }
         ("POST", "/api/thermostat") => match check_thermostat(&r.body) {
-            Ok(set) => {
+            Ok(mut set) => {
                 let sched = set.iter().any(|(k, _)| *k == "schedule");
+                // cooling over MQTT off on a backplate that cannot cool: cool and auto are gone,
+                // so a thermostat in one of them goes back to heat
+                if set.iter().any(|(k, v)| *k == "cool_virtual" && v == "off") && kv("/run/bpd/hvac").get("equipment").map(|e| e != "us").unwrap_or(true) {
+                    let mode = kv("/var/lib/j49/thermostat").get("mode").cloned().unwrap_or_default();
+                    if (mode == "cool" || mode == "auto") && !set.iter().any(|(k, _)| *k == "mode") {
+                        set.push(("mode", "heat".into()));
+                    }
+                }
                 if set_keys("/var/lib/j49/thermostat", &set, 0o644) {
                     if sched {
                         let _ = std::fs::remove_file(p("/var/lib/j49/schedule.state")); // bpd applies the current change

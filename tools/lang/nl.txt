@@ -26,6 +26,7 @@ screen.cool=KOELEN
 screen.auto=AUTO
 screen.cooling=KOELT
 screen.cool_to=KOELEN TOT
+screen.cool_mqtt=KOELEN VIA MQTT
 screen.schedule=SCHEMA
 screen.settings=INSTELLINGEN
 screen.back=TERUG
