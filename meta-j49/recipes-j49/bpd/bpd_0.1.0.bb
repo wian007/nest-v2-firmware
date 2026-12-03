@@ -16,7 +16,9 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/../../../tools:${THISDIR}/files:"
 SRC_URI = "file://bpd/Cargo.toml \
            file://bpd/Cargo.lock \
            file://bpd/src/main.rs \
+           file://bpd/src/hvac.rs \
            file://bpd.service \
+           file://j49-report \
            crate://crates.io/libc/0.2.191 \
            "
 SRC_URI[libc-0.2.191.sha256sum] = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
@@ -31,4 +33,7 @@ SYSTEMD_AUTO_ENABLE = "enable"
 do_install:append() {
 	install -d ${D}${systemd_system_unitdir}
 	install -m 0644 ${UNPACKDIR}/bpd.service ${D}${systemd_system_unitdir}/
+	# a report of the backplate for the developers (bpd report)
+	install -d ${D}${bindir}
+	install -m 0755 ${UNPACKDIR}/j49-report ${D}${bindir}/
 }

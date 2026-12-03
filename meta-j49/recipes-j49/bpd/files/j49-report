@@ -1,0 +1,4 @@
+#!/bin/sh
+# j49-report: what the backplate told about itself, for the developers (bpd report).
+# Nothing is sent to the backplate and nothing in it is secret. Save it with: j49-report > report.txt
+exec /usr/bin/bpd report "$@"

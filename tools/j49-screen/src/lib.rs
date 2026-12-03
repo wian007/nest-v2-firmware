@@ -981,7 +981,30 @@ pub const SETTINGS_DIR: &str = "/var/lib/j49-screen";
 // when the ring changes something; bpd reads it and does the actual control. The offset is added
 // to the SHT20 reading: the head unit warms the sensor (about +3 C measured while it never sleeps).
 pub static SETPOINT_X10: AtomicI32 = AtomicI32::new(200); // 20.0 C
-pub static HEAT_MODE: AtomicBool = AtomicBool::new(false); // false = off (the safe default)
+pub static HEAT_MODE: AtomicBool = AtomicBool::new(false); // the mode is not off (heat, cool or auto)
+/// The mode: MODE_OFF, MODE_HEAT, MODE_COOL, MODE_AUTO (docs/hvac.md).
+pub static HVAC_MODE: AtomicU32 = AtomicU32::new(MODE_OFF);
+pub const MODE_OFF: u32 = 0;
+pub const MODE_HEAT: u32 = 1;
+pub const MODE_COOL: u32 = 2;
+pub const MODE_AUTO: u32 = 3;
+pub const MODE_NAMES: [&str; 4] = ["off", "heat", "cool", "auto"];
+/// The modes the equipment allows, one bit per mode (bpd writes them to /run/bpd/hvac): off and
+/// heat until bpd says more (the EU backplate with the Heat Link heats only).
+pub static HVAC_MODES: AtomicU32 = AtomicU32::new(0b0011);
+/// The cool target (mode cool, and the upper target of mode auto), in tenths.
+pub static COOL_X10: AtomicI32 = AtomicI32::new(240);
+/// In mode auto the cool target stays this far above the heat target (tenths; bpd: AUTO_GAP).
+pub const AUTO_GAP_X10: i32 = 15;
+fn set_mode(m: u32) {
+    HVAC_MODE.store(m, Ordering::Relaxed);
+    HEAT_MODE.store(m != MODE_OFF, Ordering::Relaxed);
+}
+/// The next mode the equipment allows, after the one there is.
+pub fn next_mode() -> u32 {
+    let (cur, allowed) = (HVAC_MODE.load(Ordering::Relaxed), HVAC_MODES.load(Ordering::Relaxed) | 1);
+    (1..=4).map(|i| (cur + i) % 4).find(|m| allowed & (1 << m) != 0).unwrap_or(MODE_OFF)
+}
 pub static OFFSET_X10: AtomicI32 = AtomicI32::new(-20); // -2.0, the same default as bpd and the web page
 pub static FROST_X10: AtomicI32 = AtomicI32::new(50); // frost protection threshold, 0 = off (bpd acts on it)
 pub static AWAY: AtomicBool = AtomicBool::new(false); // nobody home: bpd aims for AWAY_X10 instead of the setpoint
@@ -1008,7 +1031,12 @@ pub fn load_thermostat() {
         let Some((k, v)) = l.split_once('=') else { continue };
         let v = v.trim();
         match k.trim() {
-            "mode" => HEAT_MODE.store(v == "heat", Ordering::Relaxed),
+            "mode" => set_mode(MODE_NAMES.iter().position(|n| *n == v || (v == "heat_cool" && *n == "auto")).unwrap_or(0) as u32),
+            "cool_setpoint" => {
+                if let Ok(f) = v.parse::<f32>() {
+                    COOL_X10.store(((f * 10.0).round() as i32).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10), Ordering::Relaxed)
+                }
+            }
             "setpoint" => {
                 if let Ok(f) = v.parse::<f32>() {
                     SETPOINT_X10.store(((f * 10.0).round() as i32).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10), Ordering::Relaxed)
@@ -1095,7 +1123,8 @@ pub fn save_thermostat() {
     // our keys, in a fixed order; every other line of the file (tz=, things Home Assistant adds)
     // is kept as it is
     let mine = [
-        ("mode", if HEAT_MODE.load(Ordering::Relaxed) { "heat".to_string() } else { "off".to_string() }),
+        ("mode", MODE_NAMES[HVAC_MODE.load(Ordering::Relaxed) as usize % 4].to_string()),
+        ("cool_setpoint", format!("{:.1}", COOL_X10.load(Ordering::Relaxed) as f32 / 10.0)),
         ("setpoint", format!("{:.1}", SETPOINT_X10.load(Ordering::Relaxed) as f32 / 10.0)),
         ("offset", format!("{:.1}", OFFSET_X10.load(Ordering::Relaxed) as f32 / 10.0)),
         ("frost", format!("{:.1}", FROST_X10.load(Ordering::Relaxed) as f32 / 10.0)),
@@ -1533,6 +1562,10 @@ pub const SPLASH_MS: u64 = 2500;
 pub struct View {
     pub room: Option<(f32, f32)>,
     pub heat_mode: bool,
+    /// MODE_OFF .. MODE_AUTO; the cool target; cooling runs now
+    pub mode: u32,
+    pub cool_to: f32,
+    pub cooling: bool,
     pub away: bool,
     pub setpoint: f32,
     pub away_temp: f32,
@@ -1550,12 +1583,15 @@ pub fn view() -> View {
         let (heat_mode, away) = (HEAT_MODE.load(Ordering::Relaxed), AWAY.load(Ordering::Relaxed));
         let (setpoint, away_temp) = (SETPOINT_X10.load(Ordering::Relaxed) as f32 / 10.0, AWAY_X10.load(Ordering::Relaxed) as f32 / 10.0);
         let demand = heat_mode && (if away { away_temp } else { setpoint }) > 19.4;
-        return View { room: Some((19.4, 44.0)), heat_mode, away, setpoint, away_temp, demand, relay: demand, wait: 0, frost: false, backplate: true, next: None };
+        return View { room: Some((19.4, 44.0)), heat_mode, mode: HVAC_MODE.load(Ordering::Relaxed), cool_to: COOL_X10.load(Ordering::Relaxed) as f32 / 10.0, cooling: false, away, setpoint, away_temp, demand, relay: demand, wait: 0, frost: false, backplate: true, next: None };
     }
     if demo.is_some() {
         return View {
             room: Some((19.4, 44.0)),
             heat_mode: true,
+            mode: MODE_HEAT,
+            cool_to: 24.0,
+            cooling: false,
             away: false,
             setpoint: 20.5,
             away_temp: 15.0,
@@ -1572,6 +1608,9 @@ pub fn view() -> View {
     View {
         room: room_temp(),
         heat_mode: HEAT_MODE.load(Ordering::Relaxed),
+        mode: HVAC_MODE.load(Ordering::Relaxed),
+        cool_to: COOL_X10.load(Ordering::Relaxed) as f32 / 10.0,
+        cooling: g("cool") == Some(1),
         away: AWAY.load(Ordering::Relaxed),
         setpoint: SETPOINT_X10.load(Ordering::Relaxed) as f32 / 10.0,
         away_temp: AWAY_X10.load(Ordering::Relaxed) as f32 / 10.0,
@@ -1661,12 +1700,17 @@ pub struct DialData {
 }
 pub fn dial_data() -> DialData {
     let v = view();
-    let target = if v.away { v.away_temp } else { v.setpoint };
-    let heating = v.demand && v.relay;
+    // the number on the dial: the cool target in mode cool, else the heat target (auto: the
+    // lower one; the upper one is on the line below)
+    let target = if v.away { v.away_temp } else if v.mode == MODE_COOL { v.cool_to } else { v.setpoint };
+    let heating = v.demand && v.relay && !v.cooling;
+    let cooling = v.cooling;
     let col = if !v.heat_mode {
         c::dim()
     } else if heating {
         c::heat()
+    } else if cooling || v.mode == MODE_COOL {
+        c::info()
     } else {
         c::accent()
     };
@@ -1682,6 +1726,8 @@ pub fn dial_data() -> DialData {
         (t("screen.no_temperature").into(), c::error())
     } else if heating {
         (t("screen.heating").into(), c::heat())
+    } else if cooling {
+        (t("screen.cooling").into(), c::info())
     } else if v.demand {
         (t("screen.calling_for_heat").into(), c::accent())
     } else if v.wait > 0 {
@@ -1711,7 +1757,10 @@ pub fn dial_data() -> DialData {
         rest,
         room_text,
         now_text,
-        next_text: v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0))),
+        next_text: v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0))).or_else(|| {
+            // mode auto: the cool target, under the heat target
+            (v.mode == MODE_AUTO && !v.away).then(|| format!("{} {}", t("screen.cool_to"), fmt_temp(v.cool_to)))
+        }),
         clock: local_now().map(|(_, _, _, h, m)| fmt_clock(h, m)),
         wifi_link: link,
         wifi_bars: if link == 2 { WIFI_BARS.load(Ordering::Relaxed) as i32 } else { 0 },
@@ -1783,11 +1832,15 @@ pub fn language_page() -> ListPage {
 pub const MENU_ROWS: u32 = 6;
 pub fn menu_page() -> ListPage {
     let row = ROW.load(Ordering::Relaxed);
-    let heat = HEAT_MODE.load(Ordering::Relaxed);
+    let mode = HVAC_MODE.load(Ordering::Relaxed);
     let (s, sc) = on_off(SCHEDULE_ON.load(Ordering::Relaxed));
     let (a, ac) = on_off(AWAY.load(Ordering::Relaxed));
     let rows: [(&str, &str, u32); MENU_ROWS as usize] = [
-        (t("screen.mode"), if heat { t("screen.heat") } else { t("screen.off") }, if heat { c::heat() } else { c::dim() }),
+        (
+            t("screen.mode"),
+            [t("screen.off"), t("screen.heat"), t("screen.cool"), t("screen.auto")][mode as usize % 4],
+            [c::dim(), c::heat(), c::info(), c::accent()][mode as usize % 4],
+        ),
         (t("screen.schedule"), s, sc),
         (t("screen.away"), a, ac),
         (t("screen.status"), ">", c::dim()),
@@ -2170,6 +2223,10 @@ pub fn spawn_housekeeping() {
             if unix_now() > SP_TOUCHED.load(Ordering::Relaxed) + 2 {
                 load_thermostat();
             }
+            // the modes the equipment allows (bpd, from the wires of the backplate)
+            if let Some(m) = bpd_file("hvac", 120).and_then(|h| h.get("modes").copied()) {
+                HVAC_MODES.store((m as u32 & 0b1111) | 1, Ordering::Relaxed);
+            }
             let link = if !WIFI.load(Ordering::Relaxed) {
                 0
             } else if wlan_up() && iface_ip("wlan0").is_some() {
@@ -2258,7 +2315,8 @@ pub fn click(page: &AtomicUsize) {
         }
         P_MENU => match row {
             0 => {
-                HEAT_MODE.fetch_xor(true, Ordering::Relaxed);
+                // the next mode the equipment allows: off, heat, cool, auto
+                set_mode(next_mode());
                 save_thermostat();
             }
             1 => {
@@ -2378,9 +2436,16 @@ pub fn turn(page: &AtomicUsize, step: i32) {
                 piezo_beep(2400.0, 40);
                 return;
             }
-            let old = SETPOINT_X10.load(Ordering::Relaxed);
+            // the target of the mode: heat, cool, or in auto both together (the band moves)
+            let mode = HVAC_MODE.load(Ordering::Relaxed);
+            let target = if mode == MODE_COOL { &COOL_X10 } else { &SETPOINT_X10 };
+            let old = target.load(Ordering::Relaxed);
             let new = (old + step * 5).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10);
-            SETPOINT_X10.store(new, Ordering::Relaxed);
+            target.store(new, Ordering::Relaxed);
+            if mode == MODE_AUTO {
+                let cool = (COOL_X10.load(Ordering::Relaxed) + new - old).max(new + AUTO_GAP_X10).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10);
+                COOL_X10.store(cool, Ordering::Relaxed);
+            }
             if new != old {
                 // handed to the writer thread, written when the ring rests (write_later)
                 save_thermostat();
@@ -2637,8 +2702,13 @@ pub fn run(the_skin: &'static dyn Skin) {
         spawn_input(page.clone(), activity.clone());
     }
     let bl = backlight_path();
-    fb_blank(&f, false);
-    backlight_set(&bl, BRIGHT.load(Ordering::Relaxed));
+    // One frame into a file (--once, screenshots): leave the panel and its backlight alone. On
+    // 30 November 2026 such a screenshot on a thermostat switched the backlight on while the
+    // running screen thought the panel was asleep; it burned all night and emptied the battery.
+    if !once {
+        fb_blank(&f, false);
+        backlight_set(&bl, BRIGHT.load(Ordering::Relaxed));
+    }
 
     let mut seen_act = activity.load(Ordering::Relaxed);
     let mut last_active = std::time::Instant::now();

@@ -15,7 +15,8 @@ h2{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)
 section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
 .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
 button{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;min-height:44px}
-button:hover{border-color:var(--dim)}
+button:hover,a.button:hover{border-color:var(--dim)}
+a.button{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;text-decoration:none;display:inline-flex;align-items:center}
 button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 button.primary{background:var(--gold);border-color:var(--gold);color:var(--on-gold,#16130a);font-weight:600}
 button.on{background:rgba(69,193,107,.16);border-color:var(--green);color:var(--strong)}
@@ -97,10 +98,18 @@ button.danger{border-color:var(--red);color:var(--red)}
     <div><div class="k" id="goal-k" data-t="target">TARGET</div><div class="v goal mono" id="goal">--</div></div>
   </div>
   <div id="doing"></div>
-  <div class="row"><div class="what" data-t="heating">Heating</div>
-    <div class="seg"><button data-set="mode=off" id="m-off" data-t="off">Off</button><button data-set="mode=heat" id="m-heat" data-t="on">On</button></div></div>
-  <div class="row"><div class="what" data-t="temperature">Temperature</div>
+  <div class="row"><div class="what" data-t="mode">Mode</div>
+    <div class="seg"><button data-set="mode=off" id="m-off" data-t="off">Off</button><button data-set="mode=heat" id="m-heat" data-t="mode.heat">Heat</button><button data-set="mode=cool" id="m-cool" data-t="mode.cool" hidden>Cool</button><button data-set="mode=auto" id="m-auto" data-t="mode.auto" hidden>Auto</button></div></div>
+  <div class="row"><div class="what" id="sp-k" data-t="temperature">Temperature</div>
     <div class="step"><button data-step="setpoint,-0.5" aria-label="lower" data-ta="aria.lower">−</button><span class="mono" id="sp"></span><button data-step="setpoint,0.5" aria-label="higher" data-ta="aria.higher">+</button></div></div>
+  <div class="row" id="cool-row" hidden><div class="what" data-t="cool.temp">Cool to</div>
+    <div class="step"><button data-step="cool_setpoint,-0.5" aria-label="lower" data-ta="aria.lower">−</button><span class="mono" id="csp"></span><button data-step="cool_setpoint,0.5" aria-label="higher" data-ta="aria.higher">+</button></div></div>
+  <div class="row" id="fan-row" hidden><div class="what"><span data-t="fan">Fan</span><small data-t="fan.help">Auto: with the cooling. On: always.</small></div>
+    <div class="seg"><button data-set="fan=auto" id="f-auto" data-t="fan.auto">Auto</button><button data-set="fan=on" id="f-on" data-t="on">On</button></div></div>
+  <div class="row" id="cv-row" hidden><div class="what"><span data-t="cool_virtual">Cooling over MQTT</span><small data-t="cool_virtual.help">This backplate cannot cool. With this on, the thermostat still has the modes Cool and Auto, decides when it would cool and publishes it over MQTT (for an air conditioner of your own); nothing is switched.</small></div>
+    <div class="seg"><button data-set="cool_virtual=off" id="cv-off" data-t="off">Off</button><button data-set="cool_virtual=on" id="cv-on" data-t="on">On</button></div></div>
+  <div class="row" id="ob-row" hidden><div class="what"><span data-t="ob">Heat pump valve</span><small data-t="ob.help">O: energized for cooling (most brands). B: energized for heating.</small></div>
+    <div class="seg"><button data-set="ob=o" id="ob-o">O</button><button data-set="ob=b" id="ob-b">B</button></div></div>
   <div class="row"><div class="what"><span data-t="away">Away</span><small data-t="away.help">Nobody home: a lower temperature. The schedule goes on underneath.</small></div>
     <div class="seg"><button data-set="away=off" id="a-off" data-t="no">No</button><button data-set="away=on" id="a-on" data-t="yes">Yes</button></div></div>
   <div class="row"><div class="what" data-t="away.temp">Temperature while away</div>
@@ -141,6 +150,8 @@ button.danger{border-color:var(--red);color:var(--red)}
     <select id="d-splash" aria-label="start screen" data-ta="aria.splash"><option value="logo" data-t="splash.logo"></option><option value="name" data-t="splash.name"></option><option value="flame" data-t="splash.flame"></option><option value="none" data-t="splash.none"></option></select></div>
   <div class="row"><div class="what"><span data-t="skin">Own screen program (skin)</span><small id="d-skin-n"></small></div>
     <div class="seg"><button id="sk-up" data-t="skin.upload">Upload</button><button id="sk-rm" data-t="skin.remove">Remove</button></div><input type="file" id="sk-file" hidden></div>
+  <div class="row"><div class="what"><span data-t="report">Report for the developers</span><small data-t="report.help">What the backplate tells about itself (its firmware, the wires). Helps with backplates we do not have. Nothing secret is in it.</small></div>
+    <a class="button" href="/api/report" download="j49-report.txt" data-t="report.get">Download</a></div>
   <div class="row" id="font-row" hidden><div class="what" data-t="font">Large digits</div>
     <select id="d-font" aria-label="font" data-ta="aria.font"><option value="1" data-t="font.dots">Dots</option><option value="0" data-t="font.blocks">Blocks</option><option value="2" data-t="font.smooth">Smoothed</option><option value="4" data-t="font.thin">Thin strokes</option><option value="3" data-t="font.segments">Seven-segment</option></select></div>
   <div class="row"><div class="what"><span data-t="offset">Temperature correction</span><small data-t="offset.help">Added to the measured temperature. The device warms its own sensor.</small></div>
@@ -265,22 +276,36 @@ $("logout").onclick = async () => { try { await api("POST", "/api/logout", ""); 
 // ---- thermostat ----
 const num = (v, d) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
 function paint() {
-  const heat = st.mode === "heat", away = st.away === "on";
+  // heat: the mode is not off (heat, cool or auto); the modes the equipment allows (bpd)
+  const mode = st.mode || "off", heat = mode !== "off", away = st.away === "on";
+  const caps = (st.hvac && st.hvac.modes) || 3;
+  $("m-cool").hidden = !(caps & 4); $("m-auto").hidden = !(caps & 8);
+  $("cool-row").hidden = !(caps & 4); $("fan-row").hidden = !(st.hvac && st.hvac.fan); $("ob-row").hidden = !(st.hvac && st.hvac.heatpump);
+  $("sp-k").textContent = caps & 4 ? T("heat.temp") : T("temperature");
+  $("csp").textContent = dec(num(st.cool_setpoint, 24)) + "°";
+  $("f-auto").classList.toggle("on", st.fan !== "on"); $("f-on").classList.toggle("on", st.fan === "on");
+  $("ob-o").classList.toggle("on", st.ob !== "b"); $("ob-b").classList.toggle("on", st.ob === "b");
+  for (const m of ["cool", "auto"]) $("m-" + m).classList.toggle("on", mode === m);
+  // the EU backplate (the Heat Link) cannot cool: cooling can be reported to Home Assistant only
+  const eu = st.hvac && st.hvac.equipment === "heat-link";
+  $("cv-row").hidden = !eu;
+  $("cv-off").classList.toggle("on", !(st.hvac && st.hvac.cool_virtual)); $("cv-on").classList.toggle("on", !!(st.hvac && st.hvac.cool_virtual));
   $("d-skin-n").textContent = ({ on: T("skin.on"), old: T("skin.old") })[st.skin] || T("skin.none");
   $("sk-rm").disabled = !st.skin || st.skin === "none";
   $("room").textContent = st.room ? dec(num(st.room, 0)) : "--";
-  $("goal").textContent = heat ? dec(num(away ? st.away_temp : st.setpoint, 0)) : T("off.caps");
+  $("goal").textContent = !heat ? T("off.caps") : away ? dec(num(st.away_temp, 0)) : mode === "cool" ? dec(num(st.cool_setpoint, 24)) : mode === "auto" ? dec(num(st.setpoint, 0)) + "–" + dec(num(st.cool_setpoint, 24)) : dec(num(st.setpoint, 0));
   $("goal-k").textContent = heat && away ? T("target.away") : T("target");
   const d = $("doing");
   let text = T("state.off"), col = "var(--dim)";
   if (!st.backplate) { text = T("state.no_backplate"); col = "var(--red)"; }
   else if (st.reason === "frost protection") { text = T("frost"); col = "var(--orange)"; }
   else if (heat && st.reason === "no temperature") { text = T("state.no_temp"); col = "var(--red)"; }
+  else if (heat && st.cooling) { text = T("state.cooling"); col = "var(--info, #3dbdc9)"; }
   else if (heat && st.demand === "1") { text = st.relay === "1" ? T("state.heating") : T("state.demand"); col = "var(--orange)"; }
   else if (heat && +st.wait > 0) { text = T("state.wait") + " " + Math.floor(st.wait / 60) + ":" + String(st.wait % 60).padStart(2, "0"); col = "var(--gold)"; }
   else if (heat) { text = T("state.idle"); col = "var(--green)"; }
   d.textContent = text; d.style.color = col;
-  $("m-off").classList.toggle("on", !heat); $("m-heat").classList.toggle("on", heat);
+  $("m-off").classList.toggle("on", !heat); $("m-heat").classList.toggle("on", mode === "heat");
   $("a-off").classList.toggle("on", !away); $("a-on").classList.toggle("on", away);
   $("s-off").classList.toggle("on", st.schedule !== "on"); $("s-on").classList.toggle("on", st.schedule === "on");
   $("sp").textContent = dec(num(st.setpoint, 20)) + "°";

@@ -65,6 +65,17 @@
 >     holds about two hours, because every suspend writes a long kernel warning (drm, about
 >     70 lines) into it. That warning has to go, or the log has to be kept elsewhere, before a
 >     night can be read back.
+> - **The night of 30 November to 1 December 2026: thermostat B ran empty, caused by a test.**
+>   At 22:19 a screenshot was made on it with `j49-screen --once`. That switched the backlight of
+>   the panel on (brightness 120) and left it on, while the running screen program thought the
+>   panel was asleep; it switches the backlight off only when the panel goes to sleep. Nobody
+>   was in the room to wake the panel, so the backlight burned all night (about 90 mA more):
+>   the battery fell from 3.86 V to 3.45 V by 05:00 and then to 2.9 V. At 05:50 `j49-sleep`
+>   restarted the board because the I2C bus of the power chip was stuck after a resume
+>   (`/var/lib/j49/last-i2c-restart`); with an empty battery it did not come back. The
+>   thermostat slept all along. Fixed: `--once` no longer touches the panel or its backlight
+>   (seen on a device: backlight 0 before and after). Thermostat A had the same screenshot
+>   but people in the room woke its panel, which switched the backlight off again.
 > - **A restart of the access point's network throws a sleeping thermostat off**, and it gets
 >   back only when it wakes and then has to connect again: after one such restart on
 >   29 November 2026 one thermostat was back after 8 minutes, the other after 20. Change the

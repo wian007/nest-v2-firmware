@@ -502,6 +502,23 @@ fn read_cfg() -> Option<Cfg> {
     })
 }
 /// Every state topic (relative to the prefix) with its current value.
+/// What the equipment can do, from bpd (/run/bpd/hvac, made from the wires of the backplate):
+/// the modes as a bit mask (1 off, 2 heat, 4 cool, 8 auto) and whether there is a fan. The EU
+/// backplate with the Heat Link heats only.
+fn hvac_caps() -> (u32, bool) {
+    let h = kv("/run/bpd/hvac");
+    let modes = h.get("modes").and_then(|s| s.parse::<u32>().ok()).unwrap_or(0b0011) | 1;
+    (modes, h.get("fan").map(|s| s == "1").unwrap_or(false))
+}
+/// The mode of the thermostat file as Home Assistant names it.
+fn ha_mode(m: &str) -> &'static str {
+    match m {
+        "heat" => "heat",
+        "cool" => "cool",
+        "auto" | "heat_cool" => "heat_cool",
+        _ => "off",
+    }
+}
 fn states() -> Vec<(&'static str, String)> {
     let th = kv("/var/lib/j49/thermostat");
     let heat = kv("/run/bpd/heat");
@@ -510,10 +527,18 @@ fn states() -> Vec<(&'static str, String)> {
     let als = kv("/run/bpd/als");
     let now = unix_now();
     let fresh = |m: &HashMap<String, String>, max: u64| m.get("t").and_then(|s| s.parse::<u64>().ok()).map(|t| now <= t + max).unwrap_or(false);
-    let mode = if th.get("mode").map(|s| s == "heat").unwrap_or(false) { "heat" } else { "off" };
+    let mode = ha_mode(th.get("mode").map(|s| s.as_str()).unwrap_or("off"));
+    let heat_to = th.get("setpoint").cloned().unwrap_or_else(|| "20.0".into());
+    let cool_to = th.get("cool_setpoint").cloned().unwrap_or_else(|| "24.0".into());
     let mut v: Vec<(&'static str, String)> = vec![
         ("climate/mode", mode.to_string()),
-        ("climate/setpoint", th.get("setpoint").cloned().unwrap_or_else(|| "20.0".into())),
+        ("climate/setpoint", heat_to.clone()),
+        // the one target of the mode: the cool target in mode cool, else the heat target
+        ("climate/target", if mode == "cool" { cool_to.clone() } else { heat_to.clone() }),
+        // mode auto (heat_cool): the two targets
+        ("climate/low", heat_to),
+        ("climate/high", cool_to),
+        ("climate/fan", if th.get("fan").map(|s| s == "on").unwrap_or(false) { "on" } else { "auto" }.to_string()),
         ("schedule/enabled", if th.get("schedule").map(|s| s == "on").unwrap_or(false) { "ON" } else { "OFF" }.to_string()),
         ("frost", th.get("frost").cloned().unwrap_or_else(|| "5.0".into())),
         ("climate/preset", if th.get("away").map(|s| s == "on").unwrap_or(false) { "away" } else { "none" }.to_string()),
@@ -531,7 +556,9 @@ fn states() -> Vec<(&'static str, String)> {
     v.push(("away", if th.get("away").map(|s| s == "on").unwrap_or(false) { "ON" } else { "OFF" }.to_string()));
     if fresh(&heat, 30) {
         let demand = heat.get("demand").map(|s| s == "1").unwrap_or(false);
-        v.push(("climate/action", if demand { "heating" } else if mode == "off" { "off" } else { "idle" }.to_string()));
+        let cooling = heat.get("cool").map(|s| s == "1").unwrap_or(false);
+        let fan = heat.get("fan").map(|s| s == "1").unwrap_or(false);
+        v.push(("climate/action", if cooling { "cooling" } else if demand { "heating" } else if fan { "fan" } else if mode == "off" { "off" } else { "idle" }.to_string()));
         if let Some(r) = heat.get("room") {
             v.push(("climate/current", format!("{:.1}", r.parse::<f32>().unwrap_or(0.0))));
         }
@@ -634,7 +661,31 @@ fn command(what: &str, payload: &str) {
     // j49-sleep reads this to tell a wake by the broker from one by the web page or SSH
     let _ = std::fs::write(p("/run/j49-mqtt.rx"), format!("t={}\n", unix_now()));
     match what {
-        "climate/mode" if payload == "heat" || payload == "off" => set_key("/var/lib/j49/thermostat", "mode", payload),
+        "climate/mode" => {
+            // only a mode the equipment allows
+            let (modes, _) = hvac_caps();
+            let m = match payload {
+                "off" => Some(("off", 0)),
+                "heat" => Some(("heat", 1)),
+                "cool" => Some(("cool", 2)),
+                "heat_cool" | "auto" => Some(("auto", 3)),
+                _ => None,
+            };
+            if let Some((name, bit)) = m.filter(|(_, b)| modes & (1 << b) != 0) {
+                let _ = bit;
+                set_key("/var/lib/j49/thermostat", "mode", name);
+            }
+        }
+        "climate/target" | "climate/low" | "climate/high" => {
+            if let Ok(t) = payload.parse::<f32>() {
+                let t = ((t * 2.0).round() / 2.0).clamp(9.0, 32.0);
+                let th = kv("/var/lib/j49/thermostat");
+                let cool_mode = th.get("mode").map(|m| m == "cool").unwrap_or(false);
+                let key = if what == "climate/high" || (what == "climate/target" && cool_mode) { "cool_setpoint" } else { "setpoint" };
+                set_key("/var/lib/j49/thermostat", key, &format!("{t:.1}"));
+            }
+        }
+        "climate/fan" if payload == "on" || payload == "auto" => set_key("/var/lib/j49/thermostat", "fan", payload),
         "climate/setpoint" => {
             if let Ok(t) = payload.parse::<f32>() {
                 // half degrees, inside the range the device accepts
@@ -825,11 +876,21 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
     );
     let dev = dev.replace("@model@", &tm("model").replace(['"', '\\'], ""));
     let t = |kind: &str, obj: &str| format!("{}/{kind}/j49_{id}/{obj}/config", c.discovery);
+    // the climate entity offers what the equipment can do (bpd: the wires of the backplate)
+    let (caps, fan) = hvac_caps();
+    let modes = ["\"off\"", "\"heat\"", "\"cool\"", "\"heat_cool\""].iter().enumerate().filter(|(i, _)| caps & (1 << i) != 0).map(|(_, m)| *m).collect::<Vec<_>>().join(",");
+    let mut range = String::new();
+    if caps & 8 != 0 {
+        range.push_str(&format!(r#""temperature_low_state_topic":"{pre}/climate/low","temperature_low_command_topic":"{pre}/climate/low/set","temperature_high_state_topic":"{pre}/climate/high","temperature_high_command_topic":"{pre}/climate/high/set","#));
+    }
+    if fan {
+        range.push_str(&format!(r#""fan_modes":["auto","on"],"fan_mode_state_topic":"{pre}/climate/fan","fan_mode_command_topic":"{pre}/climate/fan/set","#));
+    }
     vec![
         (
             t("climate", "thermostat"),
             format!(
-                r#"{{"name":"@climate@","unique_id":"j49_{id}_climate","modes":["off","heat"],"mode_state_topic":"{pre}/climate/mode","mode_command_topic":"{pre}/climate/mode/set","temperature_state_topic":"{pre}/climate/setpoint","temperature_command_topic":"{pre}/climate/setpoint/set","current_temperature_topic":"{pre}/climate/current","current_humidity_topic":"{pre}/climate/humidity","action_topic":"{pre}/climate/action","preset_modes":["away"],"preset_mode_state_topic":"{pre}/climate/preset","preset_mode_command_topic":"{pre}/climate/preset/set","min_temp":9,"max_temp":32,"temp_step":0.5,"temperature_unit":"C",{dev}}}"#
+                r#"{{"name":"@climate@","unique_id":"j49_{id}_climate","modes":[{modes}],"mode_state_topic":"{pre}/climate/mode","mode_command_topic":"{pre}/climate/mode/set","temperature_state_topic":"{pre}/climate/target","temperature_command_topic":"{pre}/climate/target/set",{range}"current_temperature_topic":"{pre}/climate/current","current_humidity_topic":"{pre}/climate/humidity","action_topic":"{pre}/climate/action","preset_modes":["away"],"preset_mode_state_topic":"{pre}/climate/preset","preset_mode_command_topic":"{pre}/climate/preset/set","min_temp":9,"max_temp":32,"temp_step":0.5,"temperature_unit":"C",{dev}}}"#
             ),
         ),
         (
@@ -987,6 +1048,8 @@ fn session(c: &Cfg) -> std::io::Result<()> {
     for (topic, cfg) in discovery(c) {
         s.write_all(&publish_packet(&topic, &cfg, true))?;
     }
+    // when bpd learns other equipment (a backplate attached later), the climate entity follows
+    let mut caps_sent = hvac_caps();
     let mut last: HashMap<&'static str, String> = HashMap::new();
     let (mut next_pub, mut next_full, mut next_ping) = (Instant::now(), Instant::now(), Instant::now() + Duration::from_secs(c.keepalive as u64 / 2));
     loop {
@@ -1019,6 +1082,16 @@ fn session(c: &Cfg) -> std::io::Result<()> {
         }
         if Instant::now() >= next_pub {
             next_pub = Instant::now() + Duration::from_secs(2);
+            let caps_now = hvac_caps();
+            if caps_now != caps_sent {
+                caps_sent = caps_now;
+                for (topic, cfg) in discovery(c) {
+                    s.write_all(&publish_packet(&topic, &cfg, true))?;
+                }
+                // Home Assistant subscribes again to the topics of the entity: send every value
+                // again, else a value that did not change (the cool target) stays empty there
+                last.clear();
+            }
             let full = Instant::now() >= next_full;
             if full {
                 next_full = Instant::now() + Duration::from_secs(60);

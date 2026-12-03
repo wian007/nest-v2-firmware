@@ -27,6 +27,8 @@
 //! Static build: `cargo build --release` in the repo's `nix develop` shell
 //! (target armv7-unknown-linux-musleabihf is preconfigured).
 
+#[allow(dead_code)] // Mode::parse/name: for tools and tests
+mod hvac;
 use std::ffi::CString;
 use std::io::{self, Read, Write};
 use std::os::unix::io::{FromRawFd, RawFd};
@@ -298,6 +300,39 @@ const RSP_END_BUFFERS: u16 = 0x002f;
 /// back in 0x8f; an empty 0x8f does not start the sensor sampling.
 const RSP_FET_PRESENCE: u16 = 0x0004;
 static LAST_FET: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+/// Every kind of message the backplate sent since the last handshake (not the ones that come
+/// every second), a few of each: what `bpd report` shows (/run/bpd/backplate).
+static BP_SEEN: std::sync::Mutex<std::collections::BTreeMap<u16, Vec<Vec<u8>>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+const BP_INFO: &str = "/run/bpd/backplate";
+fn note_frame(f: &Frame) {
+    if !f.crc_ok || matches!(f.ty, 0x14 | 0x07 | 0x0a | 0x02) {
+        return;
+    }
+    let mut m = BP_SEEN.lock().unwrap();
+    let v = m.entry(f.ty).or_default();
+    if v.len() < 12 && !v.contains(&f.payload) {
+        v.push(f.payload.iter().copied().take(96).collect());
+    }
+}
+/// Write what the backplate told about itself: hex per message type, texts readable.
+fn write_backplate_info() {
+    let m = BP_SEEN.lock().unwrap();
+    let mut out = String::from("# What the backplate sent at the last handshake (bpd). Type and payload in hex.\n");
+    for (ty, list) in m.iter() {
+        for p in list {
+            out.push_str(&format!("0x{ty:04x}={}\n", hex(p)));
+            if *ty == 0x0001 {
+                let t: String = p.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+                out.push_str(&format!("0x{ty:04x}.text={}\n", t.trim_end_matches('.')));
+            }
+        }
+    }
+    out.push_str(&format!("t={}\n", unix_now()));
+    let _ = std::fs::create_dir_all("/run/bpd");
+    if std::fs::write(format!("{BP_INFO}.tmp"), out).is_ok() {
+        let _ = std::fs::rename(format!("{BP_INFO}.tmp"), BP_INFO);
+    }
+}
 /// FET presence payload of our Backplate-3.2 (captured from stock nlclient), used when the burst
 /// did not carry one.
 const FET_DEFAULT: [u8; 13] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0];
@@ -337,6 +372,12 @@ static LAST_TEMP_C100: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI
 static LAST_TEMP_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Relay state the backplate last acknowledged: -1 unknown, 0 off, 1 on.
 static RELAY_ACK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+/// What the backplate acknowledged per circuit (0x0006 [circuit][state]); -1 = nothing yet.
+#[allow(clippy::declare_interior_mutable_const)]
+const NO_ACK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+static ACKS: [std::sync::atomic::AtomicI32; 13] = [NO_ACK; 13];
+/// The fan runs (US backplate), for the display and Home Assistant.
+static FAN_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 extern "C" fn on_stop(_sig: libc::c_int) {
     STOP.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -510,6 +551,15 @@ struct Thermostat {
     /// Shortest time off before a new start, and shortest time on, for what is being switched.
     min_off: Duration,
     min_on: Duration,
+    /// mode cool or auto, and the cool target (docs/hvac.md)
+    cool: bool,
+    cool_to: f32,
+    /// the EU backplate cannot cool: with this on the thermostat still decides when it would
+    /// cool (mode cool/auto), publishes it over MQTT, and switches nothing
+    cool_virtual: bool,
+    /// fan always on; the reversing valve of a heat pump is energized for heating (B)
+    fan_on: bool,
+    ob_heat: bool,
 }
 impl Thermostat {
     /// The temperature the control aims for in mode heat.
@@ -522,14 +572,22 @@ impl Thermostat {
     }
 }
 fn read_thermostat() -> Thermostat {
-    let mut t = Thermostat { heat: false, setpoint: 20.0, offset: -2.0, frost: FROST_DEFAULT_C, schedule: false, away: false, away_temp: AWAY_DEFAULT_C, min_off: MIN_OFF, min_on: MIN_ON };
+    let mut t = Thermostat { heat: false, setpoint: 20.0, offset: -2.0, frost: FROST_DEFAULT_C, schedule: false, away: false, away_temp: AWAY_DEFAULT_C, min_off: MIN_OFF, min_on: MIN_ON, cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false };
     let mut tz = DEFAULT_TZ.to_string();
     if let Ok(s) = std::fs::read_to_string("/var/lib/j49/thermostat") {
         for l in s.lines() {
             if let Some((k, v)) = l.split_once('=') {
                 let v = v.trim();
                 match k.trim() {
-                    "mode" => t.heat = v == "heat",
+                    // heat runs in mode heat and in mode auto (below the heat target)
+                    "mode" => {
+                        t.heat = v == "heat" || v == "auto";
+                        t.cool = v == "cool" || v == "auto";
+                    }
+                    "cool_setpoint" => t.cool_to = v.parse().unwrap_or(t.cool_to).clamp(9.0, 32.0),
+                    "cool_virtual" => t.cool_virtual = v == "on",
+                    "fan" => t.fan_on = v == "on",
+                    "ob" => t.ob_heat = v == "b",
                     "setpoint" => t.setpoint = v.parse().unwrap_or(t.setpoint).clamp(9.0, 32.0),
                     "offset" => t.offset = v.parse().unwrap_or(t.offset).clamp(-10.0, 10.0),
                     "frost" => t.frost = v.parse().unwrap_or(t.frost).clamp(0.0, 12.0),
@@ -575,6 +633,50 @@ fn want_heat(t: &Thermostat, on: bool) -> (bool, &'static str) {
         (on, "within band")
     }
 }
+/// Cooling that is only reported (cool_virtual on the EU backplate): wanted now.
+static COOLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Decide whether cooling is wanted (only to report it: nothing is switched for it on the EU
+/// backplate). Never while heat is called for; in mode auto the cool target stays
+/// hvac::AUTO_GAP above the heat target.
+fn want_cool_virtual(t: &Thermostat, on: bool, heating: bool) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !t.cool_virtual || !t.cool || heating || unix_now() > LAST_TEMP_T.load(Relaxed) + SENSOR_MAX_AGE_S {
+        return false;
+    }
+    let room = LAST_TEMP_C100.load(Relaxed) as f32 / 100.0 + t.offset;
+    let to = if t.heat { t.cool_to.max(t.target() + hvac::AUTO_GAP) } else { t.cool_to };
+    if room >= to + HYSTERESIS_C {
+        true
+    } else if room <= to - HYSTERESIS_C {
+        false
+    } else {
+        on
+    }
+}
+/// What the equipment can do, for the screen, the web page and Home Assistant (/run/bpd/hvac).
+fn publish_hvac(t: &Thermostat, eq: &hvac::Equipment) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    // modes as bits: 1 off, 2 heat, 4 cool, 8 auto, from the equipment; on a backplate that
+    // cannot cool, cooling only when the owner switched on the reported cooling
+    let mut modes = eq.modes().iter().fold(0u32, |m, x| m | 1 << (*x as u32));
+    if !eq.can_cool() && t.cool_virtual {
+        modes |= 0b1100;
+    }
+    let body = format!(
+        "equipment={}\nmodes={modes}\nfan={}\nheatpump={}\ncool_virtual={}\n",
+        if eq.heat_only() { "heat-link" } else { "us" },
+        eq.fan as u8,
+        (eq.ob && eq.cool1) as u8,
+        t.cool_virtual as u8
+    );
+    let mut last = LAST.lock().unwrap();
+    if *last != body {
+        let _ = std::fs::create_dir_all("/run/bpd");
+        if std::fs::write("/run/bpd/hvac.tmp", &body).is_ok() && std::fs::rename("/run/bpd/hvac.tmp", "/run/bpd/hvac").is_ok() {
+            *last = body;
+        }
+    }
+}
 /// Seconds until the heating may start again (minimum off time); 0 = not waiting.
 static WAIT_S: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 fn publish_heat(t: &Thermostat, demand: bool, reason: &str, next: Option<(u32, f32)>) {
@@ -583,8 +685,10 @@ fn publish_heat(t: &Thermostat, demand: bool, reason: &str, next: Option<(u32, f
     let fresh = unix_now() <= LAST_TEMP_T.load(Relaxed) + SENSOR_MAX_AGE_S;
     let room = LAST_TEMP_C100.load(Relaxed) as f32 / 100.0 + t.offset;
     let body = format!(
-        "demand={}\nfrost={}\n{}{}mode={}\nsetpoint={:.1}\naway={}\ntarget={:.1}\nwait={}\n{}reason={}\nt={}\n",
+        "demand={}\ncool={}\nfan={}\nfrost={}\n{}{}mode={}\nsetpoint={:.1}\naway={}\ntarget={:.1}\nwait={}\n{}reason={}\nt={}\n",
         demand as u8,
+        COOLING.load(Relaxed) as u8,
+        FAN_ON.load(Relaxed) as u8,
         (reason == "frost protection") as u8,
         // next schedule change for the display: time as HHMM, temperature in tenths
         match next {
@@ -592,7 +696,12 @@ fn publish_heat(t: &Thermostat, demand: bool, reason: &str, next: Option<(u32, f
             None => "sched=0\n".to_string(),
         },
         if relay >= 0 { format!("relay={relay}\n") } else { String::new() },
-        if t.heat { "heat" } else { "off" },
+        match (t.heat, t.cool) {
+            (true, true) => "auto",
+            (true, false) => "heat",
+            (false, true) => "cool",
+            _ => "off",
+        },
         t.setpoint,
         t.away as u8,
         t.target(),
@@ -605,6 +714,58 @@ fn publish_heat(t: &Thermostat, demand: bool, reason: &str, next: Option<(u32, f
     if std::fs::write("/run/bpd/heat.tmp", body).is_ok() {
         let _ = std::fs::rename("/run/bpd/heat.tmp", "/run/bpd/heat");
     }
+}
+
+/// One second of the control on a US backplate: hvac.rs decides, and every circuit that is not
+/// in the state wanted is sent (again every 5 s until the backplate acknowledges it), what goes
+/// off first, then O/B, the fan, stage 1, stage 2 (the order of stock nlclient, docs/hvac.md).
+/// Never tried on a US backplate: we have none.
+fn us_control(tty: &mut std::fs::File, t: &Thermostat, eq: &hvac::Equipment, ctl: &mut hvac::Control, tx: &mut [Instant; 13], start: Instant) -> io::Result<(bool, &'static str)> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let fresh = unix_now() <= LAST_TEMP_T.load(Relaxed) + SENSOR_MAX_AGE_S;
+    let room = LAST_TEMP_C100.load(Relaxed) as f32 / 100.0 + t.offset;
+    let mut mode = match (t.heat, t.cool) {
+        (true, true) => hvac::Mode::Auto,
+        (true, false) => hvac::Mode::Heat,
+        (false, true) => hvac::Mode::Cool,
+        _ => hvac::Mode::Off,
+    };
+    let mut heat_to = t.target();
+    // frost protection in mode off (and in mode cool): heat to 1 C above the frost temperature
+    if !t.heat && t.frost > 0.0 && fresh && room <= t.frost + 1.0 && (room <= t.frost || ctl.call == 1) {
+        mode = hvac::Mode::Heat;
+        heat_to = t.frost + 1.0;
+    }
+    let s = hvac::Settings {
+        mode,
+        heat_to,
+        cool_to: if t.away { t.cool_to.max(28.0) } else { t.cool_to },
+        fan_on: t.fan_on,
+        ob_heat: t.ob_heat,
+        hysteresis: HYSTERESIS_C,
+        ..Default::default()
+    };
+    let (out, action, reason) = ctl.step(&s, eq, fresh.then_some(room), Duration::from_secs(1));
+    COOLING.store(action == hvac::Action::Cooling, Relaxed);
+    FAN_ON.store(out.fan, Relaxed);
+    let want = out.circuits();
+    let present = [eq.ob, eq.fan, eq.cool1, eq.heat1, eq.cool2, eq.heat2];
+    // off first, then on in the order of `circuits` (O/B, fan, stage 1, stage 2)
+    for pass_on in [false, true] {
+        for (i, (c, on)) in want.iter().enumerate() {
+            if !present[i] || *on != pass_on {
+                continue;
+            }
+            let acked = ACKS[*c as usize].load(Relaxed);
+            if acked != *on as i32 && tx[*c as usize].elapsed() >= Duration::from_secs(5) {
+                println!("{} tx  switch circuit {c} -> {} ({}, acknowledged so far: {acked})", stamp(start), *on as u8, action.name());
+                tty.write_all(&encode(CMD_SWITCH, &[*c, *on as u8]))?;
+                tx[*c as usize] = Instant::now();
+            }
+        }
+    }
+    tty.flush()?;
+    Ok((action == hvac::Action::Heating, reason))
 }
 
 fn publish_live(f: &Frame) {
@@ -662,8 +823,14 @@ fn drain(tty: &mut std::fs::File, fd: RawFd, dec: &mut Decoder, start: Instant, 
                     for f in dec.push(&buf[..n]) {
                         publish_sht20(&f);
                         publish_live(&f);
-                        if f.ty == RSP_ACK_SWITCH && f.crc_ok && f.payload.len() == 2 && f.payload[0] == 0 {
-                            RELAY_ACK.store((f.payload[1] != 0) as i32, std::sync::atomic::Ordering::Relaxed);
+                        note_frame(&f);
+                        if f.ty == RSP_ACK_SWITCH && f.crc_ok && f.payload.len() == 2 {
+                            if f.payload[0] == 0 {
+                                RELAY_ACK.store((f.payload[1] != 0) as i32, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            if let Some(a) = ACKS.get(f.payload[0] as usize) {
+                                a.store((f.payload[1] != 0) as i32, std::sync::atomic::Ordering::Relaxed);
+                            }
                         }
                         if f.ty == RSP_END_BUFFERS {
                             saw_end = true;
@@ -690,6 +857,7 @@ fn handshake(tty: &mut std::fs::File, fd: RawFd, dec: &mut Decoder, start: Insta
     // The sequence below is what stock nlclient 5.9.x sends (captured with ttyproxy on our own
     // unit, 2026-11-24): c0 85 83 ff | 8f<FET echo> 83 90 | 98 99 9d 9b 9c 9f 9e | c0 | a2 a3.
     // Phase 1: power-steal off, 0x85, status, then break + reset -> burst ending in "BRK"
+    BP_SEEN.lock().unwrap().clear();
     tty.write_all(&encode(CMD_POWERSTEAL, &[0, 0, 0, 0]))?;
     tty.write_all(&encode(0x0085, &[]))?;
     tty.write_all(&encode(CMD_STATUS, &[]))?;
@@ -721,6 +889,7 @@ fn handshake(tty: &mut std::fs::File, fd: RawFd, dec: &mut Decoder, start: Insta
     tty.write_all(&encode(CMD_POWERSTEAL, &[0, 0, 0, 0]))?;
     tty.flush()?;
     drain(tty, fd, dec, start, Duration::from_millis(600))?;
+    write_backplate_info();
     Ok(())
 }
 
@@ -747,6 +916,9 @@ fn run_sensors(path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<(
     let mut next_heat = Instant::now();
     let mut switch_tries = 0u32;
     let mut frost_was_on = false;
+    // a US backplate (more wires than W1): the control of hvac.rs, and when each circuit was sent
+    let mut ctl = hvac::Control::default();
+    let mut us_tx = [Instant::now() - Duration::from_secs(60); 13];
 
     // Phase 4: poll loop. 0xa2 every ~30 s (pull buffers, then ack with 0xa3); 0x83 every ~15 s.
     let mut next_buf = Instant::now();
@@ -851,10 +1023,14 @@ fn run_sensors(path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<(
             next_ka += Duration::from_secs(15);
         }
         drain(&mut tty, fd, &mut dec, start, Duration::from_millis(500))?;
-        // leaving: never leave the boiler on behind us
+        // leaving: never leave the boiler on behind us (nor, on a US backplate, anything else)
         if STOP.load(std::sync::atomic::Ordering::Relaxed) {
             println!("{} stopping: heat off", stamp(start));
-            tty.write_all(&encode(CMD_SWITCH, &[0, 0]))?;
+            for c in [4u8, 7, 0, 1, 2, 3] {
+                if c == 0 || ACKS[c as usize].load(std::sync::atomic::Ordering::Relaxed) == 1 {
+                    tty.write_all(&encode(CMD_SWITCH, &[c, 0]))?;
+                }
+            }
             tty.flush()?;
             drain(&mut tty, fd, &mut dec, start, Duration::from_millis(400))?;
             let _ = std::fs::remove_file("/run/bpd/heat");
@@ -867,6 +1043,18 @@ fn run_sensors(path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<(
             let next = run_schedule(&th);
             if next.is_some() {
                 th = read_thermostat(); // the schedule may just have moved the setpoint
+            }
+            // what the backplate has: from its wires (MSG_WIRES); only W1 (the EU Heat Link, or a
+            // furnace and nothing else) keeps the plain heating control below
+            let eq = {
+                let w = LAST_FET.lock().unwrap();
+                if w.is_empty() { hvac::Equipment::HEAT_LINK } else { hvac::Equipment::from_wires(&w) }
+            };
+            if !eq.heat_only() {
+                let (heating, reason) = us_control(&mut tty, &th, &eq, &mut ctl, &mut us_tx, start)?;
+                publish_hvac(&th, &eq);
+                publish_heat(&th, heating, reason, next);
+                continue;
             }
             let (mut want, mut reason) = want_heat(&th, demand);
             // boiler protection: minimum off and on times. Switching OFF because the mode is off
@@ -903,6 +1091,16 @@ fn run_sensors(path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<(
                 tty.flush()?;
                 last_switch_tx = Instant::now();
             }
+            let was = COOLING.load(std::sync::atomic::Ordering::Relaxed);
+            let cooling = want_cool_virtual(&th, was, demand);
+            if cooling != was {
+                println!("{} cooling (reported only, nothing switched) {} -> {}", stamp(start), was as u8, cooling as u8);
+                COOLING.store(cooling, std::sync::atomic::Ordering::Relaxed);
+            }
+            if cooling && !demand {
+                reason = "cooling (reported only)";
+            }
+            publish_hvac(&th, &eq);
             publish_heat(&th, demand, reason, next);
         }
         // No PIR for 20 s: the backplate is not streaming (attached after we started, or it
@@ -950,6 +1148,32 @@ fn usage() -> ! {
     exit(2)
 }
 
+/// A report for the developers (`bpd report`, `j49-report`, the web page): what the backplate
+/// sent at the last handshake (its firmware, the wires, the answers to the questions), what the
+/// thermostat made of it, and the system. Nothing in it is secret: no WiFi, no passwords.
+fn report() -> String {
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_else(|_| format!("({p}: not there)\n"));
+    let pick = |p: &str, keys: &[&str]| {
+        read(p).lines().filter(|l| keys.iter().any(|k| l.starts_with(&format!("{k}=")))).map(|l| format!("{l}\n")).collect::<String>()
+    };
+    let mut r = String::from("J49 backplate report (bpd report). Send it to the developers to help with backplates we do not have.\n\n");
+    r.push_str("== system\n");
+    r.push_str(&pick("/etc/j49-release", &["commit", "commit_date", "dirty"]));
+    r.push_str(&pick("/var/lib/j49/update.installed", &["version"]));
+    r.push_str(&format!("kernel={}\n", read("/proc/sys/kernel/version").trim()));
+    r.push_str("\n== backplate (/run/bpd/backplate: what it sent at the last handshake)\n");
+    r.push_str(&read(BP_INFO));
+    r.push_str("\n== what the thermostat made of it (/run/bpd/hvac)\n");
+    r.push_str(&read("/run/bpd/hvac"));
+    r.push_str("\n== control now (/run/bpd/heat)\n");
+    r.push_str(&read("/run/bpd/heat"));
+    r.push_str("\n== settings of the control\n");
+    r.push_str(&pick("/var/lib/j49/thermostat", &["mode", "setpoint", "cool_setpoint", "fan", "ob", "cool_virtual", "min_off", "min_on"]));
+    r.push_str("\n== power (/run/bpd/power)\n");
+    r.push_str(&read("/run/bpd/power"));
+    r
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().cloned().unwrap_or_default();
@@ -974,6 +1198,11 @@ fn main() {
                 hex(&frame)
             );
             pump(&mut open(&p), Some((&frame, Duration::from_secs(interval))), None, quiet)
+        }
+        // what the backplate told about itself, for the developers: nothing is sent to it
+        "report" => {
+            print!("{}", report());
+            Ok(())
         }
         "sniff" => {
             let secs = arg_value(rest, "--seconds").and_then(|v| v.parse().ok());
@@ -1066,7 +1295,7 @@ mod tests {
             LAST_TEMP_C100.store((c * 100.0) as i32, Relaxed);
             LAST_TEMP_T.store(unix_now(), Relaxed);
         };
-        let th = |heat, frost| Thermostat { heat, setpoint: 20.0, offset: 0.0, frost, schedule: false, away: false, away_temp: 15.0, min_off: MIN_OFF, min_on: MIN_ON };
+        let th = |heat, frost| Thermostat { heat, setpoint: 20.0, offset: 0.0, frost, schedule: false, away: false, away_temp: 15.0, min_off: MIN_OFF, min_on: MIN_ON , cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false };
         // mode heat: hysteresis around the setpoint
         set(19.6);
         assert_eq!(want_heat(&th(true, 5.0), false).0, true);
@@ -1088,6 +1317,13 @@ mod tests {
         // frost protection disabled
         set(2.0);
         assert_eq!(want_heat(&th(false, 0.0), false).0, false);
+        // reported cooling (EU): only with cool_virtual, in mode cool/auto, never while heating
+        let cool = |virt: bool, heat: bool| Thermostat { heat, cool: true, cool_to: 24.0, cool_virtual: virt, ..th(heat, 5.0) };
+        LAST_TEMP_C100.store(2600, std::sync::atomic::Ordering::Relaxed);
+        LAST_TEMP_T.store(unix_now(), std::sync::atomic::Ordering::Relaxed);
+        assert!(want_cool_virtual(&cool(true, false), false, false));
+        assert!(!want_cool_virtual(&cool(false, false), false, false));
+        assert!(!want_cool_virtual(&cool(true, true), false, true));
         // the offset is applied before comparing
         set(22.0);
         let mut t = th(true, 5.0);

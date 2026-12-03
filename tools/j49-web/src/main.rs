@@ -474,8 +474,12 @@ fn check_thermostat(body: &str) -> Result<Vec<(&'static str, String)>, String> {
         let num = |lo: f32, hi: f32| v.parse::<f32>().ok().filter(|t| (lo..=hi).contains(t)).map(|t| format!("{:.1}", half(t)));
         let onoff = || (v == "on" || v == "off").then(|| v.clone());
         let (key, val): (&'static str, Option<String>) = match k.as_str() {
-            "mode" => ("mode", (v == "heat" || v == "off").then(|| v.clone())),
+            "mode" => ("mode", ["off", "heat", "cool", "auto"].contains(&v.as_str()).then(|| v.clone())),
             "setpoint" => ("setpoint", num(9.0, 32.0)),
+            "cool_setpoint" => ("cool_setpoint", num(9.0, 32.0)),
+            "fan" => ("fan", (v == "auto" || v == "on").then(|| v.clone())),
+            "ob" => ("ob", (v == "o" || v == "b").then(|| v.clone())),
+            "cool_virtual" => ("cool_virtual", onoff()),
             "away" => ("away", onoff()),
             "away_temp" => ("away_temp", num(9.0, 32.0)),
             "frost" => ("frost", num(0.0, 12.0)),
@@ -1104,6 +1108,21 @@ fn state_json() -> String {
         g(&ms, "detail", ""),
     );
     out.pop();
+    // what the equipment can do (bpd, from the wires of the backplate) and the settings for it
+    let hv = kv("/run/bpd/hvac");
+    out.push_str(&format!(
+        ",\"cool_setpoint\":{},\"fan\":{},\"ob\":{},\"cooling\":{},\"fan_on\":{},\"hvac\":{{\"modes\":{},\"fan\":{},\"heatpump\":{},\"equipment\":{},\"cool_virtual\":{}}}",
+        g(&th, "cool_setpoint", "24.0"),
+        g(&th, "fan", "auto"),
+        g(&th, "ob", "o"),
+        live && heat.get("cool").map(|s| s == "1").unwrap_or(false),
+        live && heat.get("fan").map(|s| s == "1").unwrap_or(false),
+        hv.get("modes").and_then(|s| s.parse::<u32>().ok()).unwrap_or(3) | 1,
+        hv.get("fan").map(|s| s == "1").unwrap_or(false),
+        hv.get("heatpump").map(|s| s == "1").unwrap_or(false),
+        g(&hv, "equipment", ""),
+        hv.get("cool_virtual").map(|s| s == "1").unwrap_or(false),
+    ));
     out.push_str(&format!(",\"skin\":{},\"device\":{}}}", json_str(skin_state()), device_json()));
     out
 }
@@ -1372,6 +1391,11 @@ fn handle(mut s: TcpStream) {
             }
             Err(e) => msg(&mut s, "400 Bad Request", &e),
         },
+        // a report of the backplate for the developers (bpd report): a text file to save
+        ("GET", "/api/report") => {
+            let body = std::process::Command::new(p("/usr/bin/bpd")).arg("report").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+            respond(&mut s, "200 OK", "text/plain; charset=utf-8", "Content-Disposition: attachment; filename=\"j49-report.txt\"\r\n", &body)
+        }
         ("POST", "/api/font") => {
             let q = r.path.split_once('?').map(|x| x.1).unwrap_or("");
             let file = q.split('&').find_map(|kv| kv.strip_prefix("file=")).unwrap_or("").to_string();
