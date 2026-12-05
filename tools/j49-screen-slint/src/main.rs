@@ -104,7 +104,8 @@ impl Ui {
         let name = UI_THEME.lock().unwrap().clone();
         let (fd, ft) = (FONT_DISPLAY.lock().unwrap().clone(), FONT_TEXT.lock().unwrap().clone());
         let face_text = FACE_LINES.lock().unwrap().clone();
-        let key = format!("{name}|{fd}|{ft}|{}|{face_text}", (0..15).map(|i| c::get(i).to_string()).collect::<Vec<_>>().join(","));
+        let face_name = face_current();
+        let key = format!("{name}|{fd}|{ft}|{}|{face_name}|{face_text}", (0..15).map(|i| c::get(i).to_string()).collect::<Vec<_>>().join(","));
         if key == self.applied {
             return;
         }
@@ -132,7 +133,7 @@ impl Ui {
         th.set_dial(c::DIAL.load(std::sync::atomic::Ordering::Relaxed) as f32);
         th.set_display_font(display.into());
         th.set_text_font(text.into());
-        self.face = face::parse(&face_text);
+        self.face = face::parse_named(&face_text, &face_name);
         self.screen.set_dial_custom(!self.face.is_empty());
         self.screen.set_dial_items(self.face_rows.clone().into());
         self.ring = None;
@@ -239,6 +240,11 @@ impl Ui {
                 "off_text" => t("screen.off").to_string(),
                 "now" => d.now_text.clone(),
                 "auto" => on(d.auto),
+                "one_target" => on(d.heat_mode && !d.auto),
+                "cool_mode" => on(d.cool_mode),
+                "cooling" => on(d.cooling),
+                "heat_label" => t("screen.heat").to_string(),
+                "cool_label" => t("screen.cool").to_string(),
                 "saving" => on(d.battery_mode > 0),
                 "long_sleep" => on(d.battery_mode == 2),
                 "heat_to" => d.heat_text.clone(),
@@ -331,6 +337,7 @@ impl Ui {
             cool_label: t("screen.cool").into(),
             // the side that does not run while the other one does: grey
             battery_mode: d.battery_mode as i32,
+            face_battery: self.face.items.iter().any(|s| s.kind == "icon" && s.p.get("icon").map(|i| i == "battery").unwrap_or(false)),
             heat_color: color(if d.cooling { c::dim() } else { c::heat() }),
             cool_color: color(if d.heating { c::dim() } else { c::info() }),
         });

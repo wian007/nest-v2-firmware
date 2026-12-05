@@ -239,6 +239,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             heat_label: t("heat"),
             cool_label: t("cool"),
             battery_mode: 0,
+            face_battery: false,
             heat_color: color(rgb(&m, "heat")),
             cool_color: color(rgb(&m, "info")),
         });
@@ -272,6 +273,10 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                     "off_text" => t("off").to_string(),
                     "now" => format!("{} 48%", t("now")),
                     "auto" => on(auto),
+                    "one_target" => on(heat_mode && !auto),
+                    "cool_mode" | "cooling" => on(false),
+                    "heat_label" => t("heat").to_string(),
+                    "cool_label" => t("cool").to_string(),
                     "saving" | "long_sleep" => on(false),
                     "heat_to" => num(target),
                     "cool_to" => num(cool_to),

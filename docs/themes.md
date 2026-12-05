@@ -83,7 +83,7 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `box` | a rectangle (`radius` for round corners, a circle when it is half the size) | `x y w h radius color border color2` |
 | `bar` | a bar that fills from the left with a value | `x y w h radius value min max color color2` |
 | `arc` | an arc around the centre (160, 160), filled with a value | `r w from to value min max color color2` |
-| `icon` | `icon=flame`, `icon=drop`, `icon=wifi` (its bars follow the signal) or `icon=battery` (a battery with a warning triangle over its left end, 33 x 18; for `show={saving}`) | `x y size color color2` |
+| `icon` | `icon=flame`, `icon=drop`, `icon=wifi` (its bars follow the signal) or `icon=battery` (a battery with a warning triangle over its left end, 33 x 18; for `show={saving}`. Without it the system shows the same icon left of the WiFi icon on every face while battery saving is on) | `x y size color color2` |
 | `disc` | the raised disc of the soft style (flat: a plain disc) | `x y r` |
 | `ring` | the ring of the dial with its knob; the ring turns the target as always | `r` (outer radius, 152 by default) |
 | `roomtick` | the tick of the room temperature on the ring | `r w color` |
@@ -122,8 +122,30 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `{wifi}`, `{wifi_bars}` | true with a network; the signal 0 to 3 |
 | `{battery}` | the battery voltage |
 | `{off_text}`, `{now}` | the word for off; NOW and the humidity, as on the built-in dial |
+| `{one_target}` | true while the mode has one target (heat or cool): show `{target}` then, and `{heat_to}`/`{cool_to}` with `{auto}` |
+| `{cool_mode}`, `{cooling}` | true while the mode is cool (`{target}` is then the cool target); true while it cools (or, with cooling over MQTT, would cool) |
+| `{heat_label}`, `{cool_label}` | the words for heat and cool (HEAT, COOL), for under the two targets of mode auto |
 | `{saving}`, `{long_sleep}` | true while battery saving is on (the saving mode or the long sleep); true while the long sleep is on |
 | `{auto}`, `{heat_to}`, `{cool_to}` | mode auto: true while it is on; heat below `{heat_to}`, cool above `{cool_to}` (`{target}` is then the heat target) |
+
+**More than one face in a theme:** `item=` lines before any `face=` line are the face of the
+theme; a line `face=<name>` starts another face with that name, and the `item=` lines after it
+belong to it. On the thermostat, Settings > **Dial** goes through the faces of the theme and the
+built-in dial (STANDARD), which then uses the colours and fonts of the theme. The choice is kept as
+`face=` in `/var/lib/j49-screen/settings`. A theme without `item=` lines has only STANDARD. (The
+theme maker shows and edits the first face only.)
+
+**Mode auto in a face** (as the presets of the theme maker do it): show the one target with
+`show={one_target}` instead of `show={heat_mode}`, and add the two targets side by side for mode
+auto, for example:
+
+    item=text x=10 y=112 w=145 size=56 font=display color=heat align=right value={heat_to} show={auto}
+    item=text x=10 y=176 w=145 size=12 color=heat align=right value={heat_label} show={auto}
+    item=text x=165 y=112 w=145 size=56 font=display color=info align=left value={cool_to} show={auto}
+    item=text x=165 y=176 w=145 size=12 color=info align=left value={cool_label} show={auto}
+
+The ring of a face (`item=ring`) fills from the left while heating and from the right while
+cooling, with two knobs in mode auto, as on the built-in dial.
 
 Texts that never change (no variable, no `show`) are drawn once into the background of the dial;
 the others are drawn again when their value changes. Keep large texts that change few: a large

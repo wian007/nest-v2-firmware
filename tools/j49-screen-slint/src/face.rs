@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 /// The variables a face can show: (name, what it is). The program gives each as a text.
-pub const VARS: [(&str, &str); 27] = [
+pub const VARS: [(&str, &str); 32] = [
     ("target", "the target temperature (21.5)"),
     ("target_whole", "the target before the separator (21)"),
     ("target_rest", "the target from the separator on (.5)"),
@@ -39,6 +39,11 @@ pub const VARS: [(&str, &str); 27] = [
     ("auto", "true while the mode is auto (two targets: heat_to and cool_to)"),
     ("heat_to", "mode auto: heat when the room is below this (19.5)"),
     ("cool_to", "mode auto: cool when the room is above this (21.0)"),
+    ("one_target", "true while the mode has one target (heat or cool, not auto): show {target} then"),
+    ("cool_mode", "true while the mode is cool ({target} is then the cool target)"),
+    ("cooling", "true while it cools (or, with cooling over MQTT, would cool)"),
+    ("heat_label", "the word for heat (HEAT), for under {heat_to}"),
+    ("cool_label", "the word for cool (COOL), for under {cool_to}"),
     ("saving", "true while battery saving is on (the saving mode or the long sleep)"),
     ("long_sleep", "true while the long sleep is on (the battery is low)"),
 ];
@@ -112,10 +117,39 @@ fn pairs(s: &str) -> Vec<(String, String)> {
 }
 
 /// The face of a theme from its text: the `item=` lines.
+/// The first face of a theme (the theme maker shows that one).
 pub fn parse(theme: &str) -> Face {
+    let first = theme
+        .lines()
+        .map(str::trim)
+        .scan("theme".to_string(), |sec, l| {
+            if let Some(n) = l.strip_prefix("face=") {
+                *sec = n.trim().to_lowercase();
+            }
+            Some((sec.clone(), l.starts_with("item=")))
+        })
+        .find(|(_, item)| *item)
+        .map(|(s, _)| s)
+        .unwrap_or_default();
+    parse_named(theme, &first)
+}
+/// One face of a theme: `item=` lines before any `face=` line are "theme", `face=<name>` starts
+/// the face of that name; "standard" is the built-in dial (no components).
+pub fn parse_named(theme: &str, name: &str) -> Face {
     let mut face = Face::default();
+    if name == "standard" {
+        return face;
+    }
+    let mut section = "theme".to_string();
     for l in theme.lines() {
         let l = l.trim();
+        if let Some(n) = l.strip_prefix("face=") {
+            section = n.trim().to_lowercase();
+            continue;
+        }
+        if section != name {
+            continue;
+        }
         let Some(rest) = l.strip_prefix("item=") else { continue };
         let mut ps = pairs(rest).into_iter();
         let Some((kind, _)) = ps.next() else { continue };

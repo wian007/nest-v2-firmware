@@ -36,6 +36,8 @@ export struct DialInfo {
     cool-color: color,
     // the battery modes of j49-sleep: 0 normal, 1 saving, 2 long sleep (an icon beside WiFi)
     battery-mode: int,
+    // the face of the theme shows the battery icon itself (icon=battery): no second one
+    face-battery: bool,
 }
 
 // One component of the face of a theme (src/face.rs): kind 0 text, 1 box, 2 bar, 3 arc, 4 icon,
@@ -202,11 +204,12 @@ export component DialFace inherits Rectangle {
             y: 306px - self.height;
             background: d.wifi-link == 0 ? Theme.error : (k < d.wifi-bars ? Theme.text : Theme.line);
         }
-        // battery saving (the saving mode or the long sleep): a battery with an exclamation
-        // mark, left of the WiFi icon, in grey
-        if d.battery-mode > 0 && !root.capture : BatteryIcon {
-            x: 112px; y: 290px; tint: Theme.dim;
-        }
+    }
+    // battery saving (the saving mode or the long sleep): a battery with a warning triangle,
+    // left of the WiFi icon, in grey. A message of the system: on every face, unless the face
+    // of the theme places icon=battery itself.
+    if d.battery-mode > 0 && !root.capture && !d.face-battery : BatteryIcon {
+        x: 112px; y: 290px; tint: Theme.dim;
     }
 
     // the face of the theme: static components are in the background image, the others are

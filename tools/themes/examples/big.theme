@@ -15,8 +15,12 @@ item=roomtick
 item=text x=0 y=40 w=320 size=15 color=dim value={clock}
 item=icon icon=flame x=153 y=64 size=16 color=heat show={heating}
 item=text x=0 y=84 w=320 size=14 color=state value={state}
-item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={heat_mode}
-item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={heat_mode}
+item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={one_target}
+item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={one_target}
+item=text x=10 y=112 w=145 size=56 font=display color=heat align=right value={heat_to} show={auto}
+item=text x=10 y=176 w=145 size=12 color=heat align=right value={heat_label} show={auto}
+item=text x=165 y=112 w=145 size=56 font=display color=info align=left value={cool_to} show={auto}
+item=text x=165 y=176 w=145 size=12 color=info align=left value={cool_label} show={auto}
 item=text x=0 y=124 w=320 size=56 color=dim value={off_text} show=!heat_mode
 item=box x=90 y=214 w=140 h=1 color=line
 item=icon icon=drop x=100 y=228 size=14 color=info
