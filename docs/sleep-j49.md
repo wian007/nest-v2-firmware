@@ -287,6 +287,20 @@ when the mode starts and ends; `/run/j49-sleep.state` has `saving=1` while it is
 device on 30 November 2026 (with `low_batt=4.0`): the mode starts and ends. **Not tried on a
 device:** the WiFi off and on again without a network.
 
+**Long sleep** (since 5 December 2026): below `long_batt=` (default 3.50 V; `0` = never) every
+sleep lasts as long as allowed (`max=`, 1500 s): no shorter sleep for the heat mode (the
+backplate holds the switch and wakes the head unit when the temperature changes) and none for the
+MQTT keep-alive (the broker then marks the thermostat offline between wakes; `j49-mqtt` connects
+again at each wake). The saving mode is on as well. It ends above `long_batt` + 0.15 V. On the
+wall the battery only charges while the head unit sleeps. `/run/j49-sleep.state` has `long=1`,
+and also `battery=` and `i2c_stuck=`; in Home Assistant the sensor Battery mode says normal,
+saving or long.
+
+The battery is read in a thread of its own (every 20 s). On 4 December 2026 the I2C bus of the
+power chip got stuck on a thermostat: every read of the battery hung, `j49-sleep` hung with it,
+the head unit never slept again and its battery ran down. Now the daemon goes on without a
+battery value, and `i2c_stuck=1` says why.
+
 One sleep: wake patterns into the WiFi chip (MQTT broker, port 80, port 22); ttyS2 wake-up on;
 when the backplate is there, a quiet request to `bpd` with wake mask timer + temperature (+ PIR
 near-PIR unless `motion=off`, and PIR when `motion=on`), and it waits for `/run/bpd/quiet`; RTC alarm as the safety net;

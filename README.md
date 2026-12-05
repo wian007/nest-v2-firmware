@@ -103,7 +103,7 @@ Done on a thermostat:
 - The kernel update over USB (DFU) from the running system, without the ring gesture.
 - Adding the home network through the WiFi setup hotspot.
 
-The installer page installs release `v2026.12.05` (releases are `vYYYY.MM.DD`, test versions
+The installer page installs release `v2026.12.05.2` (releases are `vYYYY.MM.DD`, test versions
 `vYYYY.MM.DD-preN`; see [docs/update.md](docs/update.md#names-of-versions)). Its kernel is that of
 `v2026.11.30`. Its programs ran on a thermostat with the EU backplate. Not yet tried: heating and
 cooling on a US backplate (we have none: see [docs/hvac.md](docs/hvac.md); `j49-report` makes a

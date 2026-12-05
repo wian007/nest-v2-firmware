@@ -902,7 +902,16 @@ fn run_sensors(path: &str, interval: Duration, max_sleep: u16) -> io::Result<()>
     // in a session does not stop bpd: it waits, then does the handshake again on the same port.
     let port = open_tty(path)?;
     let mut fails = 0u32;
+    // the link as numbers, for the diagnostics over MQTT (j49-mqtt, diag.rs)
+    let (mut handshakes, mut session_errors) = (0u64, 0u64);
+    let write_link = |h: u64, e: u64| {
+        let _ = std::fs::create_dir_all("/run/bpd");
+        let _ = std::fs::write("/run/bpd/link.tmp", format!("handshakes={h}\nsession_errors={e}\n"));
+        let _ = std::fs::rename("/run/bpd/link.tmp", "/run/bpd/link");
+    };
     loop {
+        handshakes += 1;
+        write_link(handshakes, session_errors);
         let t0 = Instant::now();
         // a panic in the session also does not end bpd (it would close the port)
         let t = port.try_clone()?;
@@ -915,6 +924,8 @@ fn run_sensors(path: &str, interval: Duration, max_sleep: u16) -> io::Result<()>
                     fails = 0;
                 }
                 fails += 1;
+                session_errors += 1;
+                write_link(handshakes, session_errors);
                 let wait = 2u64 << fails.min(5); // 4 s .. 64 s
                 eprintln!("sensors on {path}: {e}; handshake again on the same port in {wait} s");
                 std::thread::sleep(Duration::from_secs(wait));

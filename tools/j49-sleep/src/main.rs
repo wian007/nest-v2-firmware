@@ -18,6 +18,7 @@
 // wifi_elp=off|on (off: keep the WiFi chip out of its deepest sleep state, see wifi_no_elp),
 // wake=mqtt,web,ssh (what may wake the head unit over WiFi; any of the three, or none),
 // low_batt=<volts, 3.60; 0 = never>: below it the battery saving mode (see saving()),
+// long_batt=<volts, 3.50; 0 = never>: below it the long sleep (see long_sleep()),
 // motion=near|on|off: what movement wakes the head unit.
 // near (the default): only somebody close to the thermostat (the near sensor). on: also movement
 // anywhere in the room (the far sensor), which on a wall in a living room is most of the evening.
@@ -70,6 +71,7 @@ struct Cfg {
     motion: bool,     // any movement sensor wakes
     motion_far: bool, // also the far one (the whole room)
     low_batt: f32,    // the saving mode starts below this battery voltage (0: never)
+    long_batt: f32,   // the long sleep starts below this battery voltage (0: never)
 }
 fn read_cfg() -> Cfg {
     let m = kv(SETTINGS);
@@ -82,6 +84,7 @@ fn read_cfg() -> Cfg {
         motion: m.get("motion").map(|v| v != "off").unwrap_or(true),
         motion_far: m.get("motion").map(|v| v == "on").unwrap_or(false),
         low_batt: m.get("low_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.60).clamp(0.0, 4.0),
+        long_batt: m.get("long_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.50).clamp(0.0, 4.0),
     }
 }
 fn set_enabled(on: bool) {
@@ -119,10 +122,35 @@ fn mqtt_keepalive() -> Option<u64> {
     Some(num(&m, "keepalive").filter(|k| *k >= 10).unwrap_or(600)) // the default of j49-mqtt
 }
 
-/// The battery voltage, as j49-mqtt gives it to Home Assistant (the ADC of the power chip).
+// The battery voltage, as j49-mqtt gives it to Home Assistant (the ADC of the power chip). It is
+// read in a thread of its own: the read goes over I2C to the power chip, and when that bus is
+// stuck (4 December 2026) the read never comes back. j49-sleep then hung and the thermostat
+// never slept again, which emptied its battery.
+static BATT_MV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BATT_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BATT_BUSY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn start_battery_probe() {
+    use std::sync::atomic::Ordering::Relaxed;
+    std::thread::spawn(|| loop {
+        BATT_BUSY.store(unix_now(), Relaxed);
+        let v = std::fs::read_to_string("/sys/bus/iio/devices/iio:device0/in_voltage0_input").ok().and_then(|s| s.trim().parse::<u64>().ok());
+        BATT_BUSY.store(0, Relaxed);
+        if let Some(mv) = v {
+            BATT_MV.store(mv, Relaxed);
+            BATT_T.store(unix_now(), Relaxed);
+        }
+        std::thread::sleep(Duration::from_secs(20));
+    });
+}
 fn battery_volts() -> Option<f32> {
-    let mv: f32 = std::fs::read_to_string("/sys/bus/iio/devices/iio:device0/in_voltage0_input").ok()?.trim().parse().ok()?;
-    Some(mv * 3.0 / 1000.0).filter(|v| *v > 2.0)
+    use std::sync::atomic::Ordering::Relaxed;
+    let t = BATT_T.load(Relaxed);
+    (t > 0 && unix_now() <= t + 300).then(|| BATT_MV.load(Relaxed) as f32 * 3.0 / 1000.0).filter(|v| *v > 2.0)
+}
+/// The read of the power chip has not come back for 10 s: its I2C bus is stuck.
+fn i2c_stuck() -> bool {
+    let b = BATT_BUSY.load(std::sync::atomic::Ordering::Relaxed);
+    b > 0 && unix_now() > b + 10
 }
 /// Above the start of the saving mode by this much before it ends: no going to and fro.
 const SAVE_HYSTERESIS: f32 = 0.10;
@@ -141,6 +169,24 @@ fn saving(c: &Cfg, was: bool) -> bool {
     match battery_volts() {
         Some(v) if was => v < c.low_batt + SAVE_HYSTERESIS,
         Some(v) => v < c.low_batt,
+        None => was,
+    }
+}
+/// Above the start of the long sleep by this much before it ends.
+const LONG_HYSTERESIS: f32 = 0.15;
+/// The long sleep, before the battery is empty: below long_batt (3.50 V) every sleep lasts as
+/// long as allowed (max, 1500 s): no shorter sleep for the heating mode (the backplate holds
+/// the switch and wakes us when the temperature changes) and none for the MQTT keep-alive (the
+/// broker then marks the thermostat offline between wakes; j49-mqtt connects again at each
+/// wake). Ends above long_batt + 0.15 V. On the wall a thermostat recharges only while it
+/// sleeps: awake it uses more than the backplate gives.
+fn long_sleep(c: &Cfg, was: bool) -> bool {
+    if c.long_batt <= 0.0 {
+        return false;
+    }
+    match battery_volts() {
+        Some(v) if was => v < c.long_batt + LONG_HYSTERESIS,
+        Some(v) => v < c.long_batt,
         None => was,
     }
 }
@@ -317,7 +363,9 @@ fn wake_reason() -> String {
 }
 fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: &str, save: bool) {
     let tmp = format!("{STATE}.tmp");
-    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nt={}\n", save as u8, unix_now())).is_ok() {
+    let long = LONG.load(std::sync::atomic::Ordering::Relaxed);
+    let batt = battery_volts().map(|v| format!("{v:.2}")).unwrap_or_default();
+    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ni2c_stuck={}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
         let _ = std::fs::rename(&tmp, STATE);
     }
 }
@@ -438,7 +486,10 @@ fn sleep_once(c: &Cfg, secs: u64) -> Option<(u64, String)> {
     Some((slept, reason))
 }
 
+static LONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn run() {
+    start_battery_probe();
     let mut awake_since = Instant::now();
     let (mut sleeps, mut last_slept, mut last_wake) = (0u32, 0u64, String::new());
     let mut last_why = "";
@@ -446,10 +497,17 @@ fn run() {
     let mut wifi_off = false; // switched off by the saving mode
     loop {
         let c = read_cfg();
-        let now = saving(&c, save);
+        let was_long = LONG.load(std::sync::atomic::Ordering::Relaxed);
+        let long = long_sleep(&c, was_long);
+        if long != was_long {
+            let v = battery_volts().map(|v| format!("{v:.2} V")).unwrap_or_else(|| "?".into());
+            println!("{}", if long { format!("battery {v}: long sleep on (below {:.2} V)", c.long_batt) } else { format!("battery {v}: long sleep off") });
+            LONG.store(long, std::sync::atomic::Ordering::Relaxed);
+        }
+        let now = saving(&c, save) || long;
         if now != save {
             let v = battery_volts().map(|v| format!("{v:.2} V")).unwrap_or_else(|| "?".into());
-            println!("{}", if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
+            println!("{}", if now && long { format!("battery {v}: saving mode on (with the long sleep)") } else if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
             save = now;
         }
         // In the saving mode the WiFi goes off when there is no network (each try costs the
@@ -488,6 +546,8 @@ fn run() {
                         continue; // something came up in the meantime
                     }
                 }
+                // the long sleep: as long as allowed, whatever shortened it (heat mode, MQTT)
+                let secs = if long { secs.max(c.max) } else { secs };
                 if let Some((slept, reason)) = sleep_once(&c, secs) {
                     sleeps += 1;
                     last_slept = slept;
@@ -551,12 +611,28 @@ mod tests {
     #[test]
     fn saving_mode_has_a_margin() {
         // the decision without a battery reading keeps what it was
-        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 0.0 };
+        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 0.0, long_batt: 0.0 };
         assert!(!saving(&c, true)); // 0 = never
         let on = |v: f32, was: bool, low: f32| if was { v < low + SAVE_HYSTERESIS } else { v < low };
         assert!(on(3.55, false, 3.60));
         assert!(!on(3.65, false, 3.60));
         assert!(on(3.65, true, 3.60)); // stays on until 3.70
         assert!(!on(3.71, true, 3.60));
+    }
+    #[test]
+    fn long_sleep_has_a_margin() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 3.60, long_batt: 3.50 };
+        let set = |v: f32| { BATT_MV.store((v * 1000.0 / 3.0) as u64, Relaxed); BATT_T.store(unix_now(), Relaxed); };
+        set(3.45);
+        assert!(long_sleep(&c, false));
+        set(3.60);
+        assert!(long_sleep(&c, true)); // stays on until 3.65
+        assert!(!long_sleep(&c, false));
+        set(3.70);
+        assert!(!long_sleep(&c, true));
+        BATT_T.store(0, Relaxed); // no value: stays as it was
+        assert!(long_sleep(&c, true));
+        assert!(!long_sleep(&c, false));
     }
 }

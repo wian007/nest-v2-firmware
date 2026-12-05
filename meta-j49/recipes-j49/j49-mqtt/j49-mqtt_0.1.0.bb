@@ -12,6 +12,7 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/../../../tools:${THISDIR}/files:"
 SRC_URI = "file://j49-mqtt/Cargo.toml \
            file://j49-mqtt/Cargo.lock \
            file://j49-mqtt/src/main.rs \
+           file://j49-mqtt/src/diag.rs \
            file://lang/en.txt \
            file://lang/nl.txt \
            file://j49-mqtt.service \

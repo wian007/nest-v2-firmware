@@ -80,3 +80,32 @@ web page of the device (`http://<device>/`) has an editor with rows per time poi
 - `Away` (switch) and the preset "away" of the climate entity are the same setting.
 - `Tune` (select) plays a tune; `Tune (RTTTL)` takes a melody of your own. (A screen program that can speak adds a text field `Say`.)
 - `Sleep allowed`, `Sleep state`, `Last woken by`: see `sleep-j49.md`.
+
+## Diagnostics of the buses
+
+**Where to see them:** Settings > Devices & services > MQTT > the thermostat: the card
+**Diagnostic** on the device page lists them, with their history. Home Assistant does not put
+diagnostic entities on its automatic dashboard and does not give them to Assist; add the ones you
+want to a dashboard card (an Entities card or a History graph) yourself.
+
+The diagnostics do not keep the thermostat awake: they are measured while it is awake anyway and
+go out with the full round of values (every 60 s while awake, and after each wake).
+
+On the web page of the thermostat, under MQTT: **Diagnostics over MQTT** (`diagnostics=on` in
+`/var/lib/j49/mqtt.conf`). The thermostat then announces diagnostic sensors for its internal
+links; switched off again, the sensors are removed from Home Assistant.
+
+| Sensor | What |
+|---|---|
+| I2C 0 (power chip) state | `ok`, `stuck` (a read of the power chip did not come back for 10 s) or `unknown` |
+| I2C 0 / 1 / 2 errors | errors in the kernel log since the start, per bus: 0 the power chip (TWL4030), 1 the ring sensor, 2 the backlight driver |
+| UART backplate sent / received / errors | bytes on `ttyS2` and its framing, parity, overrun and break errors (`/proc/tty/driver/serial`) |
+| Backplate handshakes / session errors | how often `bpd` did the handshake, and how often a session ended in an error (`/run/bpd/link`) |
+| Backplate data age | seconds since `bpd` last wrote what the backplate measured |
+| SPI 0 (screen) / SPI 1 (Thread radio) messages, errors, time-outs | the statistics of the SPI controllers |
+| SPI errors in the kernel log | SPI messages with an error since the start |
+
+The battery is read in a thread of its own. When the I2C bus of the power chip is stuck (seen on
+4 December 2026: the thermostat could not sleep any more and its battery ran down), MQTT keeps
+working and the state sensor says `stuck`. An automation can warn on that: only a cold restart
+(hold the ring for 10 to 15 s) frees the bus.

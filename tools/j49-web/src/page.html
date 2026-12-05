@@ -138,6 +138,8 @@ button.danger{border-color:var(--red);color:var(--red)}
   <div style="margin-bottom:10px"><label for="mq-pass" data-t="password">Password</label><input id="mq-pass" type="password" autocomplete="new-password"></div>
   <div><label for="mq-name" data-t="mqtt.name">Name in Home Assistant</label><input id="mq-name" autocomplete="off" maxlength="60"></div>
   <div class="actions"><button class="primary" id="mq-save" data-t="mqtt.save">Save the broker</button></div>
+  <div class="row"><div class="what"><span data-t="mqtt.diag">Diagnostics over MQTT</span><small data-t="mqtt.diag.help">Sends the state and counters of the internal links (I2C, the UART to the backplate, SPI) to Home Assistant as diagnostic sensors.</small></div>
+    <div class="seg"><button data-mqdiag="off" id="mqd-off" data-t="off">Off</button><button data-mqdiag="on" id="mqd-on" data-t="on">On</button></div></div>
   <p class="note" data-t="mqtt.help">The password is kept on the thermostat and is never sent back to this page. Leave the field empty to keep the current one. The connection is plain HTTP: use this page on your own network only.</p>
 </section>
 <section>
@@ -317,6 +319,7 @@ function paint() {
   $("mq-state").textContent = (names[m.state] || T("unknown")) + (m.detail && m.state !== "connected" ? " (" + ({"bad-credentials": T("mqtt.bad_credentials"), "not-authorized": T("mqtt.not_authorized")}[m.detail] || m.detail) + ")" : "");
   dot.className = "dot" + (m.state === "connected" ? " ok" : m.state === "unconfigured" ? "" : " bad");
   if (!mqDirty) {
+    $("mqd-off").classList.toggle("on", !m.diagnostics); $("mqd-on").classList.toggle("on", !!m.diagnostics);
     $("mq-host").value = m.host; $("mq-port").value = m.port; $("mq-user").value = m.user; $("mq-name").value = m.name;
     $("mq-name").placeholder = T("mqtt.name.default") + " " + (st.device.mac || "").replace(/:/g, "").slice(-4).toUpperCase();
     $("mq-pass").placeholder = m.has_password ? T("password.keep") : T("none");
@@ -325,6 +328,9 @@ function paint() {
 }
 async function set(body) { try { st = await api("POST", "/api/thermostat", body); paint(); } catch (e) { say(e.message, "err"); } }
 document.querySelectorAll("[data-set]").forEach(b => b.onclick = () => set(b.dataset.set));
+document.querySelectorAll("[data-mqdiag]").forEach(b => b.onclick = async () => {
+  try { st = await api("POST", "/api/mqtt-diag", "diagnostics=" + b.dataset.mqdiag + "\n"); paint(); } catch (e) { say(e.message, "err"); }
+});
 document.querySelectorAll("[data-step]").forEach(b => b.onclick = () => {
   const [key, d] = b.dataset.step.split(","), lim = key === "frost" ? [0, 12] : [9, 32];
   let v = num(st[key], 20) + parseFloat(d);

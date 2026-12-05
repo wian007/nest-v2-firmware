@@ -12,6 +12,11 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
+mod diag;
+/// The buses as diagnostics over MQTT (diagnostics=on in mqtt.conf; diag.rs).
+fn diagnostics_on() -> bool {
+    kv("/var/lib/j49/mqtt.conf").get("diagnostics").map(|s| s == "on").unwrap_or(false)
+}
 
 fn root() -> String {
     std::env::var("J49_ROOT").unwrap_or_default()
@@ -607,6 +612,16 @@ fn states() -> Vec<(&'static str, String)> {
         };
         v.push(("sleep/last_wake", why.to_string()));
         v.push(("sleep/last_slept", sl.get("last_slept").cloned().unwrap_or_else(|| "0".into())));
+        // the battery modes of j49-sleep: normal, saving (below 3.60 V), long (the long sleep,
+        // below 3.50 V)
+        let mode = if sl.get("long").map(|s| s == "1").unwrap_or(false) {
+            "long"
+        } else if sl.get("saving").map(|s| s == "1").unwrap_or(false) {
+            "saving"
+        } else {
+            "normal"
+        };
+        v.push(("sleep/battery_mode", mode.to_string()));
     }
     // the tune played last: a name from the list, or a melody of the user's own
     let tune = std::fs::read_to_string(p("/run/j49-mqtt.tune")).unwrap_or_default();
@@ -634,10 +649,19 @@ fn states() -> Vec<(&'static str, String)> {
     if let Some(a) = kv("/run/j49-screen.state").get("asleep") {
         v.push(("screen", if a == "1" { "OFF" } else { "ON" }.to_string()));
     }
-    if let Ok(s) = std::fs::read_to_string(p("/sys/bus/iio/devices/iio:device0/in_voltage0_input")) {
+    // the battery comes from the probe thread of diag.rs: a read over a stuck I2C bus hangs, and
+    // must not take j49-mqtt with it
+    if root().is_empty() {
+        if let Some(v_) = diag::battery_volts() {
+            v.push(("battery", format!("{:.2}", v_)));
+        }
+    } else if let Ok(s) = std::fs::read_to_string(p("/sys/bus/iio/devices/iio:device0/in_voltage0_input")) {
         if let Ok(mv) = s.trim().parse::<f32>() {
             v.push(("battery", format!("{:.2}", mv * 3.0 / 1000.0)));
         }
+    }
+    if diagnostics_on() {
+        v.extend(diag::values());
     }
     v
 }
@@ -847,6 +871,22 @@ fn discovery(c: &Cfg) -> Vec<(String, String)> {
         };
         json.insert_str(1, &format!(r#""default_entity_id":"{kind}.j49_{tail}_{obj}","#));
     }
+    // the buses (I2C, UART, SPI) as diagnostic sensors; switched off, their entities are removed
+    // (an empty retained config)
+    let diag_on = diagnostics_on();
+    for (obj, topic, name, unit, counter) in diag::SENSORS {
+        let cfg = if diag_on {
+            let unit = if unit.is_empty() { String::new() } else { format!(r#""unit_of_measurement":"{unit}","#) };
+            let class = if counter { r#""state_class":"total_increasing","# } else if obj == "diag_bp_age" { r#""state_class":"measurement","# } else { "" };
+            format!(
+                r#"{{"name":"@{name}@","unique_id":"j49_{id}_{obj}","state_topic":"{pre}/{topic}",{unit}{class}"icon":"mdi:{}","entity_category":"diagnostic","qos":1,"device":{{"identifiers":["j49_{id}"]}},"availability_topic":"{pre}/status"}}"#,
+                if obj.contains("i2c") { "chip" } else if obj.contains("uart") || obj.contains("bp_") { "serial-port" } else { "expansion-card-variant" }
+            )
+        } else {
+            String::new()
+        };
+        all.push((format!("{}/sensor/j49_{id}/{obj}/config", c.discovery), cfg));
+    }
     // "@key@" in a name is the text mqtt.<key> of the chosen language
     for (_, json) in all.iter_mut() {
         while let Some(a) = json.find("\"name\":\"@") {
@@ -928,6 +968,10 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
         (
             t("switch", "screen"),
             format!(r#"{{"name":"@screen@","unique_id":"j49_{id}_screen","state_topic":"{pre}/screen","command_topic":"{pre}/screen/set","icon":"mdi:monitor",{dev}}}"#),
+        ),
+        (
+            t("sensor", "battery_mode"),
+            format!(r#"{{"name":"@battery_mode@","unique_id":"j49_{id}_battery_mode","state_topic":"{pre}/sleep/battery_mode",{},"json_attributes_topic":"{pre}/sleep/battery_mode",{KEY_ATTRIBUTE},"icon":"mdi:battery-heart-variant",{dev}}}"#, label_template(&[("normal", tm("v.battery_mode.normal")), ("saving", tm("v.battery_mode.saving")), ("long", tm("v.battery_mode.long"))])),
         ),
         (
             t("sensor", "sleep_state"),
@@ -1097,7 +1141,10 @@ fn session(c: &Cfg) -> std::io::Result<()> {
                 next_full = Instant::now() + Duration::from_secs(60);
             }
             for (topic, value) in states() {
-                if full || last.get(topic) != Some(&value) {
+                // the counters of the diagnostics change all the time: they go with the full
+                // round (every 60 s awake, and after each wake); the state of the bus at once
+                let quiet = topic.starts_with("diag/") && topic != "diag/i2c0/state";
+                if full || (!quiet && last.get(topic) != Some(&value)) {
                     s.write_all(&publish_packet(&format!("{}/{topic}", c.prefix), &value, true))?;
                     last.insert(topic, value);
                 }
@@ -1130,6 +1177,9 @@ fn session(c: &Cfg) -> std::io::Result<()> {
 }
 
 fn main() {
+    if root().is_empty() {
+        diag::start();
+    }
     let mut said_unconfigured = false;
     // The names Home Assistant gets are in the language of the thermostat, and it keeps them.
     // So wait until the language is known: chosen on the installer page, or on the thermostat

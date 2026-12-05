@@ -1084,7 +1084,7 @@ fn state_json() -> String {
     let mut out = format!(
         "{{\"mode\":{},\"setpoint\":{},\"away\":{},\"away_temp\":{},\"frost\":{},\"schedule\":{},\
 \"backplate\":{},\"room\":{},\"demand\":{},\"relay\":{},\"wait\":{},\"reason\":{},\"schedule_text\":{},\
-\"mqtt\":{{\"host\":{},\"port\":{},\"user\":{},\"name\":{},\"prefix\":{},\"has_password\":{},\"state\":{},\"detail\":{}}}}}",
+\"mqtt\":{{\"host\":{},\"port\":{},\"user\":{},\"name\":{},\"prefix\":{},\"has_password\":{},\"diagnostics\":{},\"state\":{},\"detail\":{}}}}}",
         g(&th, "mode", "off"),
         g(&th, "setpoint", "20.0"),
         g(&th, "away", "off"),
@@ -1104,6 +1104,7 @@ fn state_json() -> String {
         g(&mq, "name", ""),
         g(&mq, "prefix", ""),
         mq.get("password").map(|s| !s.is_empty()).unwrap_or(false),
+        mq.get("diagnostics").map(|s| s == "on").unwrap_or(false),
         if fresh(&ms, 90) { g(&ms, "state", "") } else { json_str("stopped") },
         g(&ms, "detail", ""),
     );
@@ -1307,6 +1308,17 @@ fn handle(mut s: TcpStream) {
             Ok(_) => msg(&mut s, "500 Internal Server Error", tw("err.save")),
             Err(e) => msg(&mut s, "400 Bad Request", &e),
         },
+        // the buses as diagnostics over MQTT (j49-mqtt sees the changed file and connects again)
+        ("POST", "/api/mqtt-diag") => {
+            let v = kv_text(&r.body).get("diagnostics").cloned().unwrap_or_default();
+            if v != "on" && v != "off" {
+                msg(&mut s, "400 Bad Request", "diagnostics=on|off")
+            } else if set_keys("/var/lib/j49/mqtt.conf", &[("diagnostics", v)], 0o600) {
+                json(&mut s, "200 OK", &state_json())
+            } else {
+                msg(&mut s, "500 Internal Server Error", tw("err.save"))
+            }
+        }
         ("POST", "/api/mqtt") => match check_mqtt(&r.body) {
             Ok(set) => {
                 // j49-mqtt notices the changed file and connects again
