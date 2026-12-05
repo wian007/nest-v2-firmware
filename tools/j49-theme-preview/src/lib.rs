@@ -34,9 +34,10 @@ const DEFAULT_THEME: &str = include_str!("../../themes/default.theme");
 const FONTS: [(&str, &[u8]); 2] = [("sora.ttf", include_bytes!("../../themes/fonts/sora.ttf")), ("outfit.ttf", include_bytes!("../../themes/fonts/outfit.ttf"))];
 const LANGS: [(&str, &str); 2] = [("en", include_str!("../../lang/en.txt")), ("nl", include_str!("../../lang/nl.txt"))];
 /// The scenes the page can show: (key, what it is).
-const SCENES: [(&str, &str); 6] = [
+const SCENES: [(&str, &str); 7] = [
     ("heating", "Dial, heating"),
     ("idle", "Dial, at temperature"),
+    ("auto", "Dial, mode auto (heat and cool)"),
     ("off", "Dial, heating off"),
     ("menu", "Menu"),
     ("settings", "Settings"),
@@ -195,8 +196,12 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
         let (heat_mode, heating, target, room) = match scene {
             "heating" => (true, true, 21.5f32, 19.4f32),
             "idle" => (true, false, 20.0, 20.3),
+            "auto" => (true, false, 19.5, 20.3),
             _ => (false, false, 20.0, 19.4),
         };
+        // mode auto: heat below `target`, cool above `cool_to`
+        let auto = scene == "auto";
+        let cool_to = 21.0f32;
         let num = |v: f32| format!("{v:.1}").replace('.', &decimal);
         let col = if !heat_mode { rgb(&m, "dim") } else if heating { rgb(&m, "heat") } else { rgb(&m, "accent") };
         let (state, state_col) = match scene {
@@ -228,6 +233,13 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             clock: "12:30".into(),
             wifi_link: 2,
             wifi_bars: 3,
+            auto,
+            heat_text: num(target).into(),
+            cool_text: num(cool_to).into(),
+            heat_label: t("heat"),
+            cool_label: t("cool"),
+            heat_color: color(rgb(&m, "heat")),
+            cool_color: color(rgb(&m, "info")),
         });
         st.screen.set_dial_disc(slint::Image::default());
         // the face of the theme: its components with example values
@@ -258,6 +270,9 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                     "battery" => "3.85".into(),
                     "off_text" => t("off").to_string(),
                     "now" => format!("{} 48%", t("now")),
+                    "auto" => on(auto),
+                    "heat_to" => num(target),
+                    "cool_to" => num(cool_to),
                     _ => return None,
                 })
             };
@@ -332,17 +347,19 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
         if page == 0 && (fc.is_empty() || fc.ring.is_some()) {
             let mut ring = ring::Ring::new(dial, fc.ring.map(|r| r.r).unwrap_or(152.0));
             let a = 45.0 + (target.clamp(9.0, 32.0) - 9.0) / 23.0 * 270.0;
-            let rs = ring::RingState {
-                target_angle: a,
-                heat_mode,
-                heating,
-                track: col,
-                surface2: rgb(&m, "surface2"),
-                strong: rgb(&m, "strong"),
-                bg: rgb(&m, "bg"),
-                bg2: rgb(&m, "bg2"),
-                soft,
+            let ang = |t: f32| 45.0 + (t.clamp(9.0, 32.0) - 9.0) / 23.0 * 270.0;
+            let s2 = rgb(&m, "surface2");
+            let (hc, cc) = (rgb(&m, "heat"), rgb(&m, "info"));
+            let waiting = |c: u32| ring::mix(s2, c, 0.75);
+            let arc = |angle: f32, color: u32, knob: u32| Some(ring::Arc { angle, color, knob });
+            let (low, high) = if !heat_mode {
+                (None, None)
+            } else if auto {
+                (arc(a, waiting(hc), hc), arc(ang(cool_to), waiting(cc), cc))
+            } else {
+                (arc(a, if heating { col } else { waiting(col) }, col), None)
             };
+            let rs = ring::RingState { low, high, surface2: s2, strong: rgb(&m, "strong"), bg: rgb(&m, "bg"), bg2: rgb(&m, "bg2"), soft };
             ring.draw(&mut frame, &rs, true);
         }
         let mut out = Vec::with_capacity(W * W * 4);

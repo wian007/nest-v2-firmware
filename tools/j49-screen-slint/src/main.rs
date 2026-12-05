@@ -238,6 +238,9 @@ impl Ui {
                 "battery" => batt_mv().map(|mv| format!("{}.{:02}", mv / 1000, (mv % 1000) / 10)).unwrap_or_default(),
                 "off_text" => t("screen.off").to_string(),
                 "now" => d.now_text.clone(),
+                "auto" => on(d.auto),
+                "heat_to" => d.heat_text.clone(),
+                "cool_to" => d.cool_text.clone(),
                 _ => return None,
             })
         };
@@ -267,17 +270,29 @@ impl Ui {
     fn dial(&mut self) {
         let d = dial_data();
         let o = std::sync::atomic::Ordering::Relaxed;
-        self.ring_state = Some(ring::RingState {
-            target_angle: self.knob_angle(d.target, d.heat_mode),
-            heat_mode: d.heat_mode,
-            heating: d.heating,
-            track: d.col,
-            surface2: c::surface2(),
-            strong: c::strong(),
-            bg: c::bg(),
-            bg2: c::bg2(),
-            soft: c::SOFT.load(o),
-        });
+        let ta = self.knob_angle(d.target, d.heat_mode);
+        // Heating fills the ring from the left up to its target, cooling from the right down to
+        // its target. An arc that runs now is in its full colour, one that waits a bit paler;
+        // in mode auto the side that does not run while the other one does is faint.
+        let s2 = c::surface2();
+        let (heat_c, cool_c) = (c::heat(), c::info());
+        let waiting = |col: u32| ring::mix(s2, col, 0.75);
+        let faint = |col: u32| ring::mix(s2, col, 0.3);
+        let arc = |angle: f32, color: u32, knob: u32| Some(ring::Arc { angle, color, knob });
+        let (low, high) = if !d.heat_mode {
+            (None, None)
+        } else if d.auto {
+            // the cool knob keeps its distance to the heat knob while that one glides
+            let ca = ta + dial_angle(d.cool_to) - dial_angle(d.heat_to);
+            let (hc, hk) = if d.heating { (heat_c, heat_c) } else if d.cooling { (faint(heat_c), faint(heat_c)) } else { (waiting(heat_c), heat_c) };
+            let (cc, ck) = if d.cooling { (cool_c, cool_c) } else if d.heating { (faint(cool_c), faint(cool_c)) } else { (waiting(cool_c), cool_c) };
+            (arc(ta, hc, hk), arc(ca, cc, ck))
+        } else if d.cool_mode {
+            (None, arc(ta, if d.cooling { cool_c } else { waiting(cool_c) }, cool_c))
+        } else {
+            (arc(ta, if d.heating { d.col } else { waiting(d.col) }, d.col), None)
+        };
+        self.ring_state = Some(ring::RingState { low, high, surface2: s2, strong: c::strong(), bg: c::bg(), bg2: c::bg2(), soft: c::SOFT.load(o) });
         if !self.face.is_empty() {
             self.face_items(Some(&d));
             if self.face.ring.is_none() {
@@ -302,10 +317,19 @@ impl Ui {
             now_text: d.now_text.into(),
             busy: busy_text().is_some(),
             dots: if busy_text().is_some() { wait_dots().into() } else { Default::default() },
-            next_text: busy_text().or(d.next_text).unwrap_or_default().into(),
+            // mode auto shows both targets itself: the line below has only the schedule
+            next_text: busy_text().or(if d.auto { d.sched_text } else { d.next_text }).unwrap_or_default().into(),
             clock: d.clock.unwrap_or_default().into(),
             wifi_link: d.wifi_link,
             wifi_bars: d.wifi_bars,
+            auto: d.auto,
+            heat_text: d.heat_text.into(),
+            cool_text: d.cool_text.into(),
+            heat_label: t("screen.heat").into(),
+            cool_label: t("screen.cool").into(),
+            // the side that does not run while the other one does: grey
+            heat_color: color(if d.cooling { c::dim() } else { c::heat() }),
+            cool_color: color(if d.heating { c::dim() } else { c::info() }),
         });
         self.screen.set_page(0);
     }

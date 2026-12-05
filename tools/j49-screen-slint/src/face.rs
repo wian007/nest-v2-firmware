@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 /// The variables a face can show: (name, what it is). The program gives each as a text.
-pub const VARS: [(&str, &str); 22] = [
+pub const VARS: [(&str, &str); 25] = [
     ("target", "the target temperature (21.5)"),
     ("target_whole", "the target before the separator (21)"),
     ("target_rest", "the target from the separator on (.5)"),
@@ -36,6 +36,9 @@ pub const VARS: [(&str, &str); 22] = [
     ("battery", "the battery voltage (3.85)"),
     ("off_text", "the word for off"),
     ("now", "NOW and the humidity, as on the built-in dial (NOW 48%)"),
+    ("auto", "true while the mode is auto (two targets: heat_to and cool_to)"),
+    ("heat_to", "mode auto: heat when the room is below this (19.5)"),
+    ("cool_to", "mode auto: cool when the room is above this (21.0)"),
 ];
 
 /// One `item=` line.

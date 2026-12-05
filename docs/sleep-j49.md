@@ -191,6 +191,23 @@ stream running has never done this. Which register access faults is unknown. Unt
 do not run the quiet mode from outside `bpd` (`quiet-test.sh`, `quiet-raw.sh` are kept only as a
 record of how the crash was produced); the request file keeps the port open and did not crash.
 
+**4 December 2026, in normal use (thermostat A on the wall):** the same panic, 518 s after a
+start at about 05:48 (the oops partition: process `bpd`, `omap_8250_startup`, `omap3_l3_app_irq`).
+`bpd` only opens the port when it starts, so `bpd` had stopped and systemd had started it again.
+Why it stopped is not known: the journal is in RAM and was lost. This time the head unit did not
+come back after the 10 s: the screen stayed fully white (the panel had power, nothing drove it)
+until a restart by hand three hours later. The battery was low (3.60 V afterwards).
+What changed:
+
+- `bpd sensors` opens the port once and never closes it while it runs. An error in a session (or
+  a panic in it: `panic = "unwind"` in Cargo.toml) does not stop `bpd`: it waits 4 to 64 s and
+  does the handshake again on the same open port.
+- `j49-logkeep` keeps the newest log lines in `/var/lib/j49-log/messages` (and `messages.1`, at
+  most 256 kB each) on the root partition, without the raw frames of the backplate. A persistent
+  journal is not possible: jffs2 has no writable mmap. The `log` partition is not used: it holds
+  the stock software's pages (our ECC cannot read them) and a jffs2 mount of it fails with ENOMEM
+  (an order-4 allocation in `jffs2_sum_init`).
+
 ## WiFi through the sleep: wake on MQTT, the web page and SSH (2026-11-26)
 
 Before: on kernel #21 `iw phy` listed no wake-on-WLAN and the driver powered the WL1271 off at

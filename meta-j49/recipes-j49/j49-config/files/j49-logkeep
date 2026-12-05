@@ -1,0 +1,14 @@
+#!/bin/sh
+# Keep the newest log lines on the flash memory, so that they are still there after a crash or a
+# cold restart (the journal lives in RAM). At most two files of 256 kB: messages and messages.1.
+# jffs2 has no writable mmap, so a persistent journal is not possible; this is a plain text copy.
+D=/var/lib/j49-log
+mkdir -p "$D"
+echo "--- j49-logkeep: boot $(cat /proc/sys/kernel/random/boot_id) at $(date "+%F %T %Z")" >> "$D/messages"
+exec journalctl -f -b -o short-iso --no-hostname | awk -v f="$D/messages" -v max=262144 '
+BEGIN { cmd = "wc -c < " f; cmd | getline n; close(cmd); n += 0 }
+# the raw frames of the backplate (bpd "rx"/"tx" lines, up to 700 bytes each, every few
+# seconds) would fill 256 kB within the hour: they are left out, the decisions of bpd stay
+/bpd\[[0-9]+\]: \[ *[0-9.]+\] (rx|tx) / { next }
+{ print >> f; fflush(f); n += length($0) + 1
+  if (n > max) { close(f); system("mv -f " f " " f ".1"); n = 0 } }'

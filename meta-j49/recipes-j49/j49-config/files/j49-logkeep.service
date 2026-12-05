@@ -1,0 +1,12 @@
+[Unit]
+Description=J49: keep the newest log lines on the flash memory (for after a crash)
+After=systemd-journald.service
+
+[Service]
+ExecStart=/usr/libexec/j49-logkeep
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

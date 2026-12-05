@@ -15,6 +15,8 @@ SRC_URI = "file://80-wlan0.network \
            file://10-j49-local-ntp.conf \
            file://j49-ntp-gateway \
            file://j49-ntp-gateway.service \
+           file://j49-logkeep \
+           file://j49-logkeep.service \
            "
 S = "${UNPACKDIR}"
 
@@ -63,6 +65,10 @@ do_install() {
 		ln -sf ${systemd_system_unitdir}/j49-wlan-reprobe.service \
 			${D}${sysconfdir}/systemd/system/$t.wants/j49-wlan-reprobe.service
 	done
+	# the newest log lines on the flash memory, for after a crash or a cold restart
+	install -m 0755 ${UNPACKDIR}/j49-logkeep ${D}${libexecdir}/
+	install -m 0644 ${UNPACKDIR}/j49-logkeep.service ${D}${systemd_system_unitdir}/
+	ln -sf ${systemd_system_unitdir}/j49-logkeep.service ${D}${sysconfdir}/systemd/system/multi-user.target.wants/j49-logkeep.service
 }
 
 FILES:${PN} += "${bindir} ${systemd_unitdir}/network ${systemd_system_unitdir} ${sysconfdir}/systemd ${sysconfdir}/sysctl.d ${libexecdir}"

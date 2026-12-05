@@ -895,9 +895,36 @@ fn handshake(tty: &mut std::fs::File, fd: RawFd, dec: &mut Decoder, start: Insta
 
 /// `sensors` mode: full cuckoo-nest backplate handshake, then poll the buffers so the backplate
 /// streams temperature/humidity/PIR/ALS. One open fd throughout.
-fn run_sensors(path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<()> {
+fn run_sensors(path: &str, interval: Duration, max_sleep: u16) -> io::Result<()> {
+    // The port is opened once and never closed while bpd runs. On a J49 a close and a new open of
+    // UART3 (bpd stopped on an error and systemd started it again) once ended in an L3 bus error
+    // in omap_8250_startup and a kernel panic (docs/sleep-j49.md, 4 December 2026). So an error
+    // in a session does not stop bpd: it waits, then does the handshake again on the same port.
+    let port = open_tty(path)?;
+    let mut fails = 0u32;
+    loop {
+        let t0 = Instant::now();
+        // a panic in the session also does not end bpd (it would close the port)
+        let t = port.try_clone()?;
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sensors_session(t, path, interval, max_sleep)))
+            .unwrap_or_else(|_| Err(io::Error::other("panic in the session")));
+        match res {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if t0.elapsed() > Duration::from_secs(600) {
+                    fails = 0;
+                }
+                fails += 1;
+                let wait = 2u64 << fails.min(5); // 4 s .. 64 s
+                eprintln!("sensors on {path}: {e}; handshake again on the same port in {wait} s");
+                std::thread::sleep(Duration::from_secs(wait));
+            }
+        }
+    }
+}
+
+fn sensors_session(mut tty: std::fs::File, path: &str, _interval: Duration, _max_sleep: u16) -> io::Result<()> {
     use std::os::unix::io::AsRawFd;
-    let mut tty = open_tty(path)?;
     let fd = tty.as_raw_fd();
     let start = Instant::now();
     let mut dec = Decoder::default();

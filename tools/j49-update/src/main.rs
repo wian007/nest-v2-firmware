@@ -525,7 +525,23 @@ fn keep_files(version: &str, repo: &str, slot: &str) -> Result<(), String> {
     let (n, _) = mtd("scratch").ok_or("no partition scratch")?;
     let mnt = "/run/j49-update-scratch";
     let _ = std::fs::create_dir_all(mnt);
-    if !Command::new("mount").args(["-t", "jffs2", &format!("/dev/mtdblock{n}"), mnt]).status().map(|s| s.success()).unwrap_or(false) {
+    // after writing 27 MB the page cache fills the RAM and the jffs2 mount of the large scratch
+    // partition can fail with ENOMEM (seen on a device): free the caches and try again
+    let mut mounted = false;
+    for i in 0..5 {
+        if i > 0 {
+            let _ = Command::new("sync").status();
+            let _ = std::fs::write("/proc/sys/vm/drop_caches", "3\n");
+            let _ = std::fs::write("/proc/sys/vm/compact_memory", "1\n");
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            eprintln!("j49-update: the scratch partition did not mount; try {} after freeing memory", i + 1);
+        }
+        if Command::new("mount").args(["-t", "jffs2", &format!("/dev/mtdblock{n}"), mnt]).status().map(|s| s.success()).unwrap_or(false) {
+            mounted = true;
+            break;
+        }
+    }
+    if !mounted {
         return Err("the scratch partition does not mount".into());
     }
     let dest = format!("{mnt}/j49-persist/rootfs");
@@ -826,7 +842,9 @@ fn install(source: Source, version: &str, want_sha: &str, want_size: Option<u64>
     }
     eprintln!("j49-update: {name} written and read back ({len} bytes)");
     if let Err(e) = keep_files(version, &from, name) {
-        eprintln!("j49-update: WARNING: {e}; the new system may start without the settings of this one");
+        // without the settings of now the new system would start with older ones (those of an
+        // earlier update) or with none: do not start it; the running system stays as it is
+        die(&format!("{e}; {name} is written but not started: restart the thermostat and try again"));
     }
     rec_write(&Rec { active: me, trial: Some(other), left: TRIES }).unwrap_or_else(|e| die(&e));
     let _ = std::fs::write(p(STATE), format!("busy=restart into {name}\n"));

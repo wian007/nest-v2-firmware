@@ -25,6 +25,15 @@ export struct DialInfo {
     clock: string,
     wifi-link: int,
     wifi-bars: int,
+    // mode auto: two targets of the same size, heat (heat colour) and cool (info colour), each
+    // with a small word under it
+    auto: bool,
+    heat-text: string,
+    cool-text: string,
+    heat-label: string,
+    cool-label: string,
+    heat-color: color,
+    cool-color: color,
 }
 
 // One component of the face of a theme (src/face.rs): kind 0 text, 1 box, 2 bar, 3 arc, 4 icon,
@@ -103,7 +112,23 @@ export component DialFace inherits Rectangle {
             text: d.state; color: d.state-color; font-family: Theme.text-font; font-size: 16px;
         }
         // the target, large; the part after the separator smaller
-        if d.heat-mode : HorizontalLayout {
+        if d.heat-mode && d.auto : HorizontalLayout {
+            x: 0px; y: 90px; width: 320px; height: 50px;
+            alignment: center;
+            // (no dot between them: the built-in fonts do not have it)
+            spacing: 26px;
+            VerticalLayout {
+                alignment: start;
+                Text { text: d.heat-text; color: d.heat-color; font-family: Theme.display-font; font-size: 40px; horizontal-alignment: center; }
+                Text { text: d.heat-label; color: d.heat-color; font-family: Theme.text-font; font-size: 11px; horizontal-alignment: center; }
+            }
+            VerticalLayout {
+                alignment: start;
+                Text { text: d.cool-text; color: d.cool-color; font-family: Theme.display-font; font-size: 40px; horizontal-alignment: center; }
+                Text { text: d.cool-label; color: d.cool-color; font-family: Theme.text-font; font-size: 11px; horizontal-alignment: center; }
+            }
+        }
+        if d.heat-mode && !d.auto : HorizontalLayout {
             x: 0px; y: 84px; width: 320px; height: 70px;
             alignment: center;
             spacing: 3px;
@@ -121,7 +146,8 @@ export component DialFace inherits Rectangle {
         // the room
         Text {
             x: 0px; y: 160px; width: 320px; horizontal-alignment: center;
-            text: d.room-text; color: d.has-room ? Theme.info : Theme.dim; font-family: Theme.display-font; font-size: 26px;
+            // (mode auto: not in the info colour, which is that of the cool target there)
+            text: d.room-text; color: !d.has-room ? Theme.dim : d.auto ? Theme.text : Theme.info; font-family: Theme.display-font; font-size: 26px;
         }
         Text {
             x: 0px; y: 204px; width: 320px; horizontal-alignment: center;

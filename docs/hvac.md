@@ -26,6 +26,16 @@ Assistant the action of the climate entity), and nothing is switched. For an air
 your own, driven by an automation. Switching it off while the mode is Cool or Auto puts the mode
 back to Heat.
 
+**On the dial** heating fills the ring from the left up to the heat target, cooling from the
+right down to the cool target; an arc is in its full colour while it runs, paler while it waits.
+In mode Auto both arcs are there, each with its knob, and the two targets stand side by side, the
+same size: the heat target in the heat colour with HEAT under it, the cool target in the info
+colour with COOL under it (as the original Nest, Ecobee and the Home Assistant card do it). While
+one side runs, the other is faint (its number grey). Turning the ring moves both targets
+together; the cool target alone is set in the menu (**Cool to**, a row that is there only while
+cooling is offered: click, turn, click), on the web page or in Home Assistant. A face of a theme
+can show the same with `{auto}`, `{heat_to}` and `{cool_to}`.
+
 ## Equipment and what is switched
 
 A conventional system: W1 heat stage 1, W2 heat stage 2, Y1 cool stage 1, Y2 cool stage 2, G the

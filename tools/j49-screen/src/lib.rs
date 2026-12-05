@@ -1702,6 +1702,18 @@ pub struct DialData {
     /// WiFi: 0 no link, 2 connected; bars 0..3
     pub wifi_link: i32,
     pub wifi_bars: i32,
+    /// mode auto (and not away): two targets, heat_to below and cool_to above (docs/hvac.md)
+    pub auto: bool,
+    /// mode cool (not away): the target is the cool target; cooling runs now
+    pub cool_mode: bool,
+    pub cooling: bool,
+    pub heat_to: f32,
+    pub cool_to: f32,
+    pub heat_text: String,
+    pub cool_text: String,
+    /// the next step of the schedule alone (next_text also holds COOL TO in mode auto, for a
+    /// screen that shows only one target)
+    pub sched_text: Option<String>,
 }
 pub fn dial_data() -> DialData {
     let v = view();
@@ -1748,7 +1760,16 @@ pub fn dial_data() -> DialData {
         None => ("--".into(), String::new()),
     };
     let link = WIFI_LINK.load(Ordering::Relaxed) as i32;
+    let sched_text = v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0)));
     DialData {
+        auto: v.mode == MODE_AUTO && !v.away && v.heat_mode,
+        cool_mode: v.mode == MODE_COOL && !v.away && v.heat_mode,
+        cooling,
+        heat_to: v.setpoint,
+        cool_to: v.cool_to,
+        heat_text: fmt_temp(v.setpoint),
+        cool_text: fmt_temp(v.cool_to),
+        sched_text: sched_text.clone(),
         target,
         heat_mode: v.heat_mode,
         heating,
@@ -1762,7 +1783,7 @@ pub fn dial_data() -> DialData {
         rest,
         room_text,
         now_text,
-        next_text: v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0))).or_else(|| {
+        next_text: sched_text.or_else(|| {
             // mode auto: the cool target, under the heat target
             (v.mode == MODE_AUTO && !v.away).then(|| format!("{} {}", t("screen.cool_to"), fmt_temp(v.cool_to)))
         }),
@@ -1834,25 +1855,60 @@ pub fn language_page() -> ListPage {
     let rows: Vec<(&str, &str, u32)> = langs.iter().map(|(_, name)| (name.as_str(), "", c::text())).collect();
     ListPage { title: t("screen.language"), rows: ui_rows(&rows, row, false), hint: t("screen.turn_move_click_choose"), above: false, below: false }
 }
-pub const MENU_ROWS: u32 = 6;
+/// The modes the equipment allows (bpd, from the wires of the backplate and cooling over MQTT).
+pub fn load_hvac_modes() {
+    // (no age: bpd writes this file when it starts and when the equipment changes, it has no t=)
+    if let Some(m) = bpd_file("hvac", u64::MAX).and_then(|h| h.get("modes").copied()) {
+        HVAC_MODES.store((m as u32 & 0b1111) | 1, Ordering::Relaxed);
+    }
+}
+/// The rows of the menu. "Cool to" is there only while cooling is offered (a backplate that
+/// cools, or cooling over MQTT): the ring moves both targets of mode auto, this row one alone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum MenuItem {
+    Mode,
+    CoolTo,
+    Schedule,
+    Away,
+    Status,
+    Settings,
+    Back,
+}
+pub fn menu_items() -> Vec<MenuItem> {
+    let mut v = vec![MenuItem::Mode];
+    if HVAC_MODES.load(Ordering::Relaxed) & 0b0100 != 0 {
+        v.push(MenuItem::CoolTo);
+    }
+    v.extend([MenuItem::Schedule, MenuItem::Away, MenuItem::Status, MenuItem::Settings, MenuItem::Back]);
+    v
+}
+pub fn menu_row_of(item: MenuItem) -> u32 {
+    menu_items().iter().position(|i| *i == item).unwrap_or(0) as u32
+}
 pub fn menu_page() -> ListPage {
-    let row = ROW.load(Ordering::Relaxed);
+    let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let mode = HVAC_MODE.load(Ordering::Relaxed);
     let (s, sc) = on_off(SCHEDULE_ON.load(Ordering::Relaxed));
     let (a, ac) = on_off(AWAY.load(Ordering::Relaxed));
-    let rows: [(&str, &str, u32); MENU_ROWS as usize] = [
-        (
-            t("screen.mode"),
-            [t("screen.off"), t("screen.heat"), t("screen.cool"), t("screen.auto")][mode as usize % 4],
-            [c::dim(), c::heat(), c::info(), c::accent()][mode as usize % 4],
-        ),
-        (t("screen.schedule"), s, sc),
-        (t("screen.away"), a, ac),
-        (t("screen.status"), ">", c::dim()),
-        (t("screen.settings"), ">", c::dim()),
-        (t("screen.back"), "", c::dim()),
-    ];
-    ListPage { title: t("screen.menu"), rows: ui_rows(&rows, row, false), hint: t("screen.turn_move_click_choose"), above: false, below: false }
+    let cool = fmt_temp(COOL_X10.load(Ordering::Relaxed) as f32 / 10.0);
+    let rows: Vec<(&str, &str, u32)> = menu_items()
+        .into_iter()
+        .map(|it| match it {
+            MenuItem::Mode => (
+                t("screen.mode"),
+                [t("screen.off"), t("screen.heat"), t("screen.cool"), t("screen.auto")][mode as usize % 4],
+                [c::dim(), c::heat(), c::info(), c::accent()][mode as usize % 4],
+            ),
+            MenuItem::CoolTo => (t("screen.cool_to"), cool.as_str(), c::info()),
+            MenuItem::Schedule => (t("screen.schedule"), s, sc),
+            MenuItem::Away => (t("screen.away"), a, ac),
+            MenuItem::Status => (t("screen.status"), ">", c::dim()),
+            MenuItem::Settings => (t("screen.settings"), ">", c::dim()),
+            MenuItem::Back => (t("screen.back"), "", c::dim()),
+        })
+        .collect();
+    let hint = if edit { t("screen.click_change_turn_value") } else { t("screen.turn_move_click_choose") };
+    ListPage { title: t("screen.menu"), rows: ui_rows(&rows, row, edit), hint, above: false, below: false }
 }
 // The language is not in this list: it is chosen on the installer page (lang= in
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
@@ -2230,10 +2286,7 @@ pub fn spawn_housekeeping() {
             if unix_now() > SP_TOUCHED.load(Ordering::Relaxed) + 2 {
                 load_thermostat();
             }
-            // the modes the equipment allows (bpd, from the wires of the backplate)
-            if let Some(m) = bpd_file("hvac", 120).and_then(|h| h.get("modes").copied()) {
-                HVAC_MODES.store((m as u32 & 0b1111) | 1, Ordering::Relaxed);
-            }
+            load_hvac_modes();
             let link = if !WIFI.load(Ordering::Relaxed) {
                 0
             } else if wlan_up() && iface_ip("wlan0").is_some() {
@@ -2318,15 +2371,23 @@ pub fn click(page: &AtomicUsize) {
         }
         P_DIAL => {
             ROW.store(0, Ordering::Relaxed);
+            EDIT.store(false, Ordering::Relaxed);
             page.store(P_MENU, Ordering::Relaxed);
         }
-        P_MENU => match row {
-            0 => {
+        P_MENU => match menu_items().get(row as usize).copied().unwrap_or(MenuItem::Back) {
+            MenuItem::CoolTo => {
+                // a click starts the change, the next one ends it (and saves)
+                let edit = !EDIT.fetch_xor(true, Ordering::Relaxed);
+                if !edit {
+                    save_thermostat();
+                }
+            }
+            MenuItem::Mode => {
                 // the next mode the equipment allows: off, heat, cool, auto
                 set_mode(next_mode());
                 save_thermostat();
             }
-            1 => {
+            MenuItem::Schedule => {
                 let on = !SCHEDULE_ON.fetch_xor(true, Ordering::Relaxed);
                 if on && !Path::new(SCHEDULE_FILE).exists() {
                     let _ = std::fs::create_dir_all("/var/lib/j49");
@@ -2335,22 +2396,22 @@ pub fn click(page: &AtomicUsize) {
                 let _ = std::fs::remove_file("/var/lib/j49/schedule.state"); // bpd applies the change in force now
                 save_thermostat();
             }
-            2 => {
+            MenuItem::Away => {
                 AWAY.fetch_xor(true, Ordering::Relaxed);
                 save_thermostat();
             }
-            3 => {
+            MenuItem::Status => {
                 ROW.store(0, Ordering::Relaxed);
                 page.store(P_STATUS, Ordering::Relaxed)
             }
-            4 => {
+            MenuItem::Settings => {
                 ROW.store(0, Ordering::Relaxed);
                 page.store(P_SETTINGS, Ordering::Relaxed);
             }
-            _ => page.store(P_DIAL, Ordering::Relaxed),
+            MenuItem::Back => page.store(P_DIAL, Ordering::Relaxed),
         },
         P_STATUS => {
-            ROW.store(3, Ordering::Relaxed); // the cursor back on "Status" in the menu
+            ROW.store(menu_row_of(MenuItem::Status), Ordering::Relaxed); // the cursor back on "Status" in the menu
             page.store(P_MENU, Ordering::Relaxed)
         }
         P_SETTINGS => {
@@ -2410,7 +2471,7 @@ pub fn click(page: &AtomicUsize) {
                     }
                 }
                 _ => {
-                    ROW.store(4, Ordering::Relaxed); // the cursor back on "Settings" in the menu
+                    ROW.store(menu_row_of(MenuItem::Settings), Ordering::Relaxed); // the cursor back on "Settings" in the menu
                     page.store(P_MENU, Ordering::Relaxed);
                 }
             }
@@ -2477,11 +2538,24 @@ pub fn turn(page: &AtomicUsize, step: i32) {
             }
         }
         P_MENU => {
+            let items = menu_items();
             let old = ROW.load(Ordering::Relaxed) as i32;
-            let new = (old + step).clamp(0, MENU_ROWS as i32 - 1);
-            ROW.store(new as u32, Ordering::Relaxed);
-            if new != old {
-                piezo_beep(1300.0, 15);
+            if EDIT.load(Ordering::Relaxed) && items.get(old as usize) == Some(&MenuItem::CoolTo) {
+                // the cool target alone, half a degree a step; in mode auto it stays above the
+                // heat target
+                let mut cool = (COOL_X10.load(Ordering::Relaxed) + step * 5).clamp(SETPOINT_MIN_X10, SETPOINT_MAX_X10);
+                if HVAC_MODE.load(Ordering::Relaxed) == MODE_AUTO {
+                    cool = cool.max(SETPOINT_X10.load(Ordering::Relaxed) + AUTO_GAP_X10);
+                }
+                COOL_X10.store(cool, Ordering::Relaxed);
+                piezo_beep(900.0 + (cool - SETPOINT_MIN_X10) as f32 * 8.0, 20);
+            } else {
+                EDIT.store(false, Ordering::Relaxed);
+                let new = (old + step).clamp(0, items.len() as i32 - 1);
+                ROW.store(new as u32, Ordering::Relaxed);
+                if new != old {
+                    piezo_beep(1300.0, 15);
+                }
             }
         }
         P_STATUS => {
@@ -2710,6 +2784,7 @@ pub fn run(the_skin: &'static dyn Skin) {
     }
     load_settings();
     load_thermostat();
+    load_hvac_modes();
     let activity = Arc::new(AtomicU64::new(0));
     skin().start(once);
     if !once {

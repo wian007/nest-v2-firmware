@@ -122,6 +122,7 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `{wifi}`, `{wifi_bars}` | true with a network; the signal 0 to 3 |
 | `{battery}` | the battery voltage |
 | `{off_text}`, `{now}` | the word for off; NOW and the humidity, as on the built-in dial |
+| `{auto}`, `{heat_to}`, `{cool_to}` | mode auto: true while it is on; heat below `{heat_to}`, cool above `{cool_to}` (`{target}` is then the heat target) |
 
 Texts that never change (no variable, no `show`) are drawn once into the background of the dial;
 the others are drawn again when their value changes. Keep large texts that change few: a large
