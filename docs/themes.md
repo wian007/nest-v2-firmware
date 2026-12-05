@@ -83,7 +83,7 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `box` | a rectangle (`radius` for round corners, a circle when it is half the size) | `x y w h radius color border color2` |
 | `bar` | a bar that fills from the left with a value | `x y w h radius value min max color color2` |
 | `arc` | an arc around the centre (160, 160), filled with a value | `r w from to value min max color color2` |
-| `icon` | `icon=flame`, `icon=drop` or `icon=wifi` (its bars follow the signal) | `x y size color color2` |
+| `icon` | `icon=flame`, `icon=drop`, `icon=wifi` (its bars follow the signal) or `icon=battery` (a battery with a warning triangle over its left end, 33 x 18; for `show={saving}`) | `x y size color color2` |
 | `disc` | the raised disc of the soft style (flat: a plain disc) | `x y r` |
 | `ring` | the ring of the dial with its knob; the ring turns the target as always | `r` (outer radius, 152 by default) |
 | `roomtick` | the tick of the room temperature on the ring | `r w color` |
@@ -122,6 +122,7 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `{wifi}`, `{wifi_bars}` | true with a network; the signal 0 to 3 |
 | `{battery}` | the battery voltage |
 | `{off_text}`, `{now}` | the word for off; NOW and the humidity, as on the built-in dial |
+| `{saving}`, `{long_sleep}` | true while battery saving is on (the saving mode or the long sleep); true while the long sleep is on |
 | `{auto}`, `{heat_to}`, `{cool_to}` | mode auto: true while it is on; heat below `{heat_to}`, cool above `{cool_to}` (`{target}` is then the heat target) |
 
 Texts that never change (no variable, no `show`) are drawn once into the background of the dial;

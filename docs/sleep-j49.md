@@ -195,7 +195,7 @@ record of how the crash was produced); the request file keeps the port open and 
 start at about 05:48 (the oops partition: process `bpd`, `omap_8250_startup`, `omap3_l3_app_irq`).
 `bpd` only opens the port when it starts, so `bpd` had stopped and systemd had started it again.
 Why it stopped is not known: the journal is in RAM and was lost. This time the head unit did not
-come back after the 10 s: the screen stayed fully white (the panel had power, nothing drove it)
+come back after the 10 s: the screen stayed fully white, every pixel (why white is not known)
 until a restart by hand three hours later. The battery was low (3.60 V afterwards).
 What changed:
 
@@ -295,6 +295,17 @@ again at each wake). The saving mode is on as well. It ends above `long_batt` + 
 wall the battery only charges while the head unit sleeps. `/run/j49-sleep.state` has `long=1`,
 and also `battery=` and `i2c_stuck=`; in Home Assistant the sensor Battery mode says normal,
 saving or long.
+
+**Battery trend** (since 5 December 2026): every 10 minutes, while awake with the screen off,
+the battery voltage goes into `/var/lib/j49/battery.hist` (the last 6 hours; it survives a
+restart). The trend is the change over the last 4 hours, in V per 4 hours (the mean of the last
+three values minus that of the first three, scaled to 4 hours); it is known after 3.5 hours of
+values. In Home Assistant: the sensor Battery trend (4 h); in `/run/j49-sleep.state`: `trend=`.
+Below 0 (`trend=on`, the default): the saving mode, and below `trend_long_batt=` (3.70 V) also
+the long sleep. It ends when the trend is above +0.01 V per 4 hours again.
+
+**Shown:** while the saving mode or the long sleep is on, the dial shows a battery with a
+warning triangle with an exclamation mark over its left end, left of the WiFi icon, in grey. In Home Assistant: the binary sensor Battery saving, and the sensor Battery mode.
 
 The battery is read in a thread of its own (every 20 s). On 4 December 2026 the I2C bus of the
 power chip got stuck on a thermostat: every read of the battery hung, `j49-sleep` hung with it,

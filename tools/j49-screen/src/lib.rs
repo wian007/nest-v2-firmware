@@ -1714,6 +1714,8 @@ pub struct DialData {
     /// the next step of the schedule alone (next_text also holds COOL TO in mode auto, for a
     /// screen that shows only one target)
     pub sched_text: Option<String>,
+    /// the battery modes of j49-sleep: 0 normal, 1 saving, 2 long sleep
+    pub battery_mode: u8,
 }
 pub fn dial_data() -> DialData {
     let v = view();
@@ -1761,7 +1763,10 @@ pub fn dial_data() -> DialData {
     };
     let link = WIFI_LINK.load(Ordering::Relaxed) as i32;
     let sched_text = v.next.map(|(hm, x)| format!("{}  {}", fmt_clock((hm / 100) as i32, (hm % 100) as i32), fmt_temp(x as f32 / 10.0)));
+    let sl = std::fs::read_to_string("/run/j49-sleep.state").unwrap_or_default();
+    let flag = |k: &str| sl.lines().any(|l| l == format!("{k}=1"));
     DialData {
+        battery_mode: if flag("long") { 2 } else if flag("saving") { 1 } else { 0 },
         auto: v.mode == MODE_AUTO && !v.away && v.heat_mode,
         cool_mode: v.mode == MODE_COOL && !v.away && v.heat_mode,
         cooling,

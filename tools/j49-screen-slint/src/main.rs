@@ -239,6 +239,8 @@ impl Ui {
                 "off_text" => t("screen.off").to_string(),
                 "now" => d.now_text.clone(),
                 "auto" => on(d.auto),
+                "saving" => on(d.battery_mode > 0),
+                "long_sleep" => on(d.battery_mode == 2),
                 "heat_to" => d.heat_text.clone(),
                 "cool_to" => d.cool_text.clone(),
                 _ => return None,
@@ -328,6 +330,7 @@ impl Ui {
             heat_label: t("screen.heat").into(),
             cool_label: t("screen.cool").into(),
             // the side that does not run while the other one does: grey
+            battery_mode: d.battery_mode as i32,
             heat_color: color(if d.cooling { c::dim() } else { c::heat() }),
             cool_color: color(if d.heating { c::dim() } else { c::info() }),
         });

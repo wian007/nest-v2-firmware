@@ -34,6 +34,8 @@ export struct DialInfo {
     cool-label: string,
     heat-color: color,
     cool-color: color,
+    // the battery modes of j49-sleep: 0 normal, 1 saving, 2 long sleep (an icon beside WiFi)
+    battery-mode: int,
 }
 
 // One component of the face of a theme (src/face.rs): kind 0 text, 1 box, 2 bar, 3 arc, 4 icon,
@@ -51,6 +53,31 @@ export struct FaceItem {
     // changes with the state of the thermostat: not part of the background image
     dynamic: bool,
     visible: bool,
+}
+
+// A battery with a warning sign over its left end (a triangle with an exclamation mark, as the
+// standard icon, larger than the battery): battery saving (the dial, and icon=battery in a
+// face). `cut` is the colour under the icon: it rims the triangle and is the exclamation mark.
+export component BatteryIcon inherits Rectangle {
+    in property <color> tint;
+    in property <color> cut: Theme.bg;
+    width: 33px;
+    height: 18px;
+    Rectangle { x: 10px; y: 3px; width: 20px; height: 12px; border-radius: 2px; border-width: 1.5px; border-color: tint; }
+    Rectangle { x: 30px; y: 7px; width: 2.5px; height: 4px; border-radius: 1px; background: tint; }
+    // the rim in the colour under it, so the triangle stands free of the battery's edge
+    Path {
+        x: 0px; y: 0px; width: 20px; height: 18px; viewbox-width: 20; viewbox-height: 18;
+        fill: cut;
+        commands: "M 10 0 L 20 18 L 0 18 Z";
+    }
+    Path {
+        x: 2px; y: 2.5px; width: 16px; height: 14.5px; viewbox-width: 16; viewbox-height: 14.5;
+        fill: tint;
+        commands: "M 8 0 L 16 14.5 L 0 14.5 Z";
+    }
+    Rectangle { x: 9.1px; y: 7px; width: 1.8px; height: 5px; background: cut; }
+    Rectangle { x: 9.1px; y: 13.2px; width: 1.8px; height: 1.8px; background: cut; }
 }
 
 export component DialFace inherits Rectangle {
@@ -175,6 +202,11 @@ export component DialFace inherits Rectangle {
             y: 306px - self.height;
             background: d.wifi-link == 0 ? Theme.error : (k < d.wifi-bars ? Theme.text : Theme.line);
         }
+        // battery saving (the saving mode or the long sleep): a battery with an exclamation
+        // mark, left of the WiFi icon, in grey
+        if d.battery-mode > 0 && !root.capture : BatteryIcon {
+            x: 112px; y: 290px; tint: Theme.dim;
+        }
     }
 
     // the face of the theme: static components are in the background image, the others are
@@ -211,6 +243,9 @@ export component DialFace inherits Rectangle {
         if it.kind == 4 && it.icon == 2 : Path {
             x: it.x * 1px; y: it.y * 1px; width: it.size * 0.75px; height: it.size * 1px; viewbox-width: 12; viewbox-height: 16;
             fill: it.color; commands: "M 6 0 C 6 4 12 8 12 11 A 6 5 0 0 1 0 11 C 0 8 6 4 6 0 Z";
+        }
+        if it.kind == 4 && it.icon == 3 : BatteryIcon {
+            x: it.x * 1px; y: it.y * 1px; tint: it.color;
         }
         if it.kind == 4 && it.icon == 1 : Rectangle {
             x: it.x * 1px; y: it.y * 1px; width: it.size * 1px; height: it.size * 1px;

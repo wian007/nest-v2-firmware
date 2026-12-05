@@ -19,6 +19,8 @@
 // wake=mqtt,web,ssh (what may wake the head unit over WiFi; any of the three, or none),
 // low_batt=<volts, 3.60; 0 = never>: below it the battery saving mode (see saving()),
 // long_batt=<volts, 3.50; 0 = never>: below it the long sleep (see long_sleep()),
+// trend=on|off (on): the battery trend over 4 hours, and what is done when it falls
+// (see Trend), trend_long_batt=<volts, 3.70>: falling and below this: the long sleep,
 // motion=near|on|off: what movement wakes the head unit.
 // near (the default): only somebody close to the thermostat (the near sensor). on: also movement
 // anywhere in the room (the far sensor), which on a wall in a living room is most of the evening.
@@ -72,6 +74,8 @@ struct Cfg {
     motion_far: bool, // also the far one (the whole room)
     low_batt: f32,    // the saving mode starts below this battery voltage (0: never)
     long_batt: f32,   // the long sleep starts below this battery voltage (0: never)
+    trend: bool,      // act on a falling battery trend
+    trend_long_batt: f32, // falling and below this: the long sleep
 }
 fn read_cfg() -> Cfg {
     let m = kv(SETTINGS);
@@ -85,6 +89,8 @@ fn read_cfg() -> Cfg {
         motion_far: m.get("motion").map(|v| v == "on").unwrap_or(false),
         low_batt: m.get("low_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.60).clamp(0.0, 4.0),
         long_batt: m.get("long_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.50).clamp(0.0, 4.0),
+        trend: m.get("trend").map(|v| v != "off").unwrap_or(true),
+        trend_long_batt: m.get("trend_long_batt").and_then(|v| v.parse::<f32>().ok()).unwrap_or(3.70).clamp(0.0, 4.2),
     }
 }
 fn set_enabled(on: bool) {
@@ -172,6 +178,53 @@ fn saving(c: &Cfg, was: bool) -> bool {
         None => was,
     }
 }
+// ---- the battery trend ----
+// Every 10 minutes (while awake and the screen is off, so the screen does not pull the value
+// down) the battery voltage goes into /var/lib/j49/battery.hist ("<unix time> <mV at the pin>",
+// the last 6 hours; it survives a restart). The trend is the change over the last 4 hours, in
+// volts per 4 hours: the mean of the last three values minus that of the first three in the
+// window, scaled to 4 hours. Below 0 the battery runs down: the backplate does not keep up.
+const HIST: &str = "/var/lib/j49/battery.hist";
+const HIST_EVERY: u64 = 600;
+const HIST_KEEP: u64 = 6 * 3600;
+const TREND_SPAN: u64 = 4 * 3600;
+/// Falling ends when the trend is back above this (V per 4 h): no going to and fro.
+const TREND_HYSTERESIS: f32 = 0.01;
+fn hist_load() -> Vec<(u64, u64)> {
+    std::fs::read_to_string(HIST)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+        })
+        .collect()
+}
+fn hist_save(h: &[(u64, u64)]) {
+    let text: String = h.iter().map(|(t, mv)| format!("{t} {mv}\n")).collect();
+    let tmp = format!("{HIST}.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, HIST);
+    }
+}
+/// The change of the battery voltage over the last 4 hours, in V per 4 hours; None until there
+/// are values over at least 3.5 hours.
+fn trend_4h(h: &[(u64, u64)], now: u64) -> Option<f32> {
+    let w: Vec<&(u64, u64)> = h.iter().filter(|(t, _)| *t + TREND_SPAN >= now && *t <= now).collect();
+    if w.len() < 6 || w[0].0 + TREND_SPAN * 7 / 8 > now {
+        return None;
+    }
+    let mean = |s: &[&(u64, u64)]| (s.iter().map(|p| p.0 as f64).sum::<f64>() / s.len() as f64, s.iter().map(|p| p.1 as f64).sum::<f64>() / s.len() as f64);
+    let (t0, v0) = mean(&w[..3]);
+    let (t1, v1) = mean(&w[w.len() - 3..]);
+    let span = t1 - t0;
+    if span < 3600.0 {
+        return None;
+    }
+    Some(((v1 - v0) * 3.0 / 1000.0 * (TREND_SPAN as f64 / span)) as f32)
+}
+static TREND_MV: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+
 /// Above the start of the long sleep by this much before it ends.
 const LONG_HYSTERESIS: f32 = 0.15;
 /// The long sleep, before the battery is empty: below long_batt (3.50 V) every sleep lasts as
@@ -365,7 +418,9 @@ fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: 
     let tmp = format!("{STATE}.tmp");
     let long = LONG.load(std::sync::atomic::Ordering::Relaxed);
     let batt = battery_volts().map(|v| format!("{v:.2}")).unwrap_or_default();
-    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ni2c_stuck={}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
+    let tr = TREND_MV.load(std::sync::atomic::Ordering::Relaxed);
+    let trend = if tr == i64::MIN { String::new() } else { format!("{:.3}", tr as f32 / 1000.0) };
+    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ntrend={trend}\ni2c_stuck={}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
         let _ = std::fs::rename(&tmp, STATE);
     }
 }
@@ -495,19 +550,47 @@ fn run() {
     let mut last_why = "";
     let mut save = false; // the battery saving mode
     let mut wifi_off = false; // switched off by the saving mode
+    let mut hist = hist_load();
+    let mut falling = false; // the battery trend is below 0
+    let mut by_level = false; // the long sleep because of the voltage alone
     loop {
         let c = read_cfg();
+        // a value for the history every 10 minutes, fresh and with the screen off
+        let now_t = unix_now();
+        let bt = BATT_T.load(std::sync::atomic::Ordering::Relaxed);
+        let screen_off = kv("/run/j49-screen.state").get("asleep").map(|v| v == "1").unwrap_or(false);
+        if bt + 30 >= now_t && screen_off && hist.last().map(|(t, _)| now_t >= t + HIST_EVERY).unwrap_or(true) {
+            hist.push((now_t, BATT_MV.load(std::sync::atomic::Ordering::Relaxed)));
+            hist.retain(|(t, _)| *t + HIST_KEEP >= now_t && *t <= now_t);
+            hist_save(&hist);
+        }
+        let trend = trend_4h(&hist, now_t);
+        TREND_MV.store(trend.map(|v| (v * 1000.0).round() as i64).unwrap_or(i64::MIN), std::sync::atomic::Ordering::Relaxed);
+        let fall = c.trend && match trend {
+            Some(v) if falling => v < TREND_HYSTERESIS,
+            Some(v) => v < 0.0,
+            None => falling,
+        };
+        if fall != falling {
+            let tv = trend.map(|v| format!("{v:+.3} V per 4 h")).unwrap_or_else(|| "?".into());
+            println!("{}", if fall { format!("battery trend {tv}: falling, saving mode on") } else { format!("battery trend {tv}: no longer falling") });
+            falling = fall;
+        }
         let was_long = LONG.load(std::sync::atomic::Ordering::Relaxed);
-        let long = long_sleep(&c, was_long);
+        let level = long_sleep(&c, was_long && by_level);
+        // falling and low: the long sleep too
+        let low = battery_volts().map(|v| v < c.trend_long_batt).unwrap_or(false);
+        let long = level || (falling && low);
+        by_level = level;
         if long != was_long {
             let v = battery_volts().map(|v| format!("{v:.2} V")).unwrap_or_else(|| "?".into());
-            println!("{}", if long { format!("battery {v}: long sleep on (below {:.2} V)", c.long_batt) } else { format!("battery {v}: long sleep off") });
+            println!("{}", if long && !level { format!("battery {v}: long sleep on (falling, below {:.2} V)", c.trend_long_batt) } else if long { format!("battery {v}: long sleep on (below {:.2} V)", c.long_batt) } else { format!("battery {v}: long sleep off") });
             LONG.store(long, std::sync::atomic::Ordering::Relaxed);
         }
-        let now = saving(&c, save) || long;
+        let now = saving(&c, save) || long || falling;
         if now != save {
             let v = battery_volts().map(|v| format!("{v:.2} V")).unwrap_or_else(|| "?".into());
-            println!("{}", if now && long { format!("battery {v}: saving mode on (with the long sleep)") } else if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
+            println!("{}", if now && long { format!("battery {v}: saving mode on (with the long sleep)") } else if now && falling { format!("battery {v}: saving mode on (the trend falls)") } else if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
             save = now;
         }
         // In the saving mode the WiFi goes off when there is no network (each try costs the
@@ -611,7 +694,7 @@ mod tests {
     #[test]
     fn saving_mode_has_a_margin() {
         // the decision without a battery reading keeps what it was
-        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 0.0, long_batt: 0.0 };
+        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 0.0, long_batt: 0.0, trend: true, trend_long_batt: 3.70 };
         assert!(!saving(&c, true)); // 0 = never
         let on = |v: f32, was: bool, low: f32| if was { v < low + SAVE_HYSTERESIS } else { v < low };
         assert!(on(3.55, false, 3.60));
@@ -622,7 +705,7 @@ mod tests {
     #[test]
     fn long_sleep_has_a_margin() {
         use std::sync::atomic::Ordering::Relaxed;
-        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 3.60, long_batt: 3.50 };
+        let c = Cfg { enabled: true, idle: 20, max: 1500, max_heat: 300, wifi_elp: false, motion: true, motion_far: false, low_batt: 3.60, long_batt: 3.50, trend: true, trend_long_batt: 3.70 };
         let set = |v: f32| { BATT_MV.store((v * 1000.0 / 3.0) as u64, Relaxed); BATT_T.store(unix_now(), Relaxed); };
         set(3.45);
         assert!(long_sleep(&c, false));
@@ -634,5 +717,19 @@ mod tests {
         BATT_T.store(0, Relaxed); // no value: stays as it was
         assert!(long_sleep(&c, true));
         assert!(!long_sleep(&c, false));
+    }
+    #[test]
+    fn trend_over_4_hours() {
+        let now = 100_000u64;
+        // 3.80 V falling to 3.70 V over 4 hours, a value every 10 minutes (mV at the pin)
+        let h: Vec<(u64, u64)> = (0..=24).map(|k| (now - 4 * 3600 + k * 600, ((3.80 - 0.10 * k as f64 / 24.0) * 1000.0 / 3.0) as u64)).collect();
+        let t = trend_4h(&h, now).unwrap();
+        assert!((t + 0.10).abs() < 0.02, "{t}");
+        // only 2 hours of values: no trend yet
+        let short: Vec<(u64, u64)> = h.iter().copied().filter(|(t, _)| *t + 2 * 3600 >= now).collect();
+        assert!(trend_4h(&short, now).is_none());
+        // rising
+        let up: Vec<(u64, u64)> = h.iter().rev().enumerate().map(|(k, (_, mv))| (now - 4 * 3600 + k as u64 * 600, *mv)).collect();
+        assert!(trend_4h(&up, now).unwrap() > 0.05);
     }
 }

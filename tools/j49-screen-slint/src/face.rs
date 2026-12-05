@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 /// The variables a face can show: (name, what it is). The program gives each as a text.
-pub const VARS: [(&str, &str); 25] = [
+pub const VARS: [(&str, &str); 27] = [
     ("target", "the target temperature (21.5)"),
     ("target_whole", "the target before the separator (21)"),
     ("target_rest", "the target from the separator on (.5)"),
@@ -39,6 +39,8 @@ pub const VARS: [(&str, &str); 25] = [
     ("auto", "true while the mode is auto (two targets: heat_to and cool_to)"),
     ("heat_to", "mode auto: heat when the room is below this (19.5)"),
     ("cool_to", "mode auto: cool when the room is above this (21.0)"),
+    ("saving", "true while battery saving is on (the saving mode or the long sleep)"),
+    ("long_sleep", "true while the long sleep is on (the battery is low)"),
 ];
 
 /// One `item=` line.
@@ -189,7 +191,8 @@ pub fn is_dynamic(s: &Spec) -> bool {
 }
 
 /// The fields of one component, ready for FaceItem in dial.slint. (kind: 0 text, 1 box, 2 bar,
-/// 3 arc, 4 icon, 5 disc; align: 0 left, 1 centre, 2 right; icon: 0 flame, 1 wifi, 2 drop.)
+/// 3 arc, 4 icon, 5 disc; align: 0 left, 1 centre, 2 right; icon: 0 flame, 1 wifi, 2 drop,
+/// 3 battery.)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item {
     pub kind: i32,
@@ -293,6 +296,7 @@ pub fn resolve(s: &Spec, c: &Ctx) -> Item {
             it.icon = match s.p.get("icon").map(|v| v.as_str()) {
                 Some("wifi") => 1,
                 Some("drop") => 2,
+                Some("battery") => 3,
                 _ => 0,
             };
             it.color = col("color", "heat");

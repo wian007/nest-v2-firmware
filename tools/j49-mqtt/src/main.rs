@@ -622,6 +622,11 @@ fn states() -> Vec<(&'static str, String)> {
             "normal"
         };
         v.push(("sleep/battery_mode", mode.to_string()));
+        v.push(("sleep/battery_saving", if mode == "normal" { "OFF" } else { "ON" }.to_string()));
+        // the change of the battery over the last 4 hours (V per 4 h; j49-sleep), once known
+        if let Some(t) = sl.get("trend").filter(|t| !t.is_empty()) {
+            v.push(("sleep/battery_trend", t.clone()));
+        }
     }
     // the tune played last: a name from the list, or a melody of the user's own
     let tune = std::fs::read_to_string(p("/run/j49-mqtt.tune")).unwrap_or_default();
@@ -968,6 +973,14 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
         (
             t("switch", "screen"),
             format!(r#"{{"name":"@screen@","unique_id":"j49_{id}_screen","state_topic":"{pre}/screen","command_topic":"{pre}/screen/set","icon":"mdi:monitor",{dev}}}"#),
+        ),
+        (
+            t("binary_sensor", "battery_saving"),
+            format!(r#"{{"name":"@battery_saving@","unique_id":"j49_{id}_battery_saving","state_topic":"{pre}/sleep/battery_saving","icon":"mdi:battery-alert-variant-outline",{dev}}}"#),
+        ),
+        (
+            t("sensor", "battery_trend"),
+            format!(r#"{{"name":"@battery_trend@","unique_id":"j49_{id}_battery_trend","state_topic":"{pre}/sleep/battery_trend","unit_of_measurement":"V","device_class":"voltage","suggested_display_precision":3,"state_class":"measurement","icon":"mdi:battery-sync",{dev}}}"#),
         ),
         (
             t("sensor", "battery_mode"),
