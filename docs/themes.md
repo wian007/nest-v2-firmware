@@ -128,14 +128,13 @@ of the lines. A theme with at least one `item=` line has no built-in dial any mo
 | `{saving}`, `{long_sleep}` | true while battery saving is on (the saving mode or the long sleep); true while the long sleep is on |
 | `{auto}`, `{heat_to}`, `{cool_to}` | mode auto: true while it is on; heat below `{heat_to}`, cool above `{cool_to}` (`{target}` is then the heat target) |
 
-**More than one face in a theme:** `item=` lines before any `face=` line are the face of the
-theme; a line `face=<name>` starts another face with that name, and the `item=` lines after it
-belong to it. On the thermostat, Settings > **Dial** goes through the faces of the theme and the
-built-in dial (STANDARD), which then uses the colours and fonts of the theme. The choice is kept as
-`face=` in `/var/lib/j49-screen/settings`. A theme without `item=` lines has only STANDARD. (The
-theme maker shows and edits the first face only.)
+**A face per mode:** `item=` lines before any `face=` line are the face for every mode. A line
+`face=heat`, `face=cool`, `face=auto` or `face=off` starts the face for that mode; the `item=`
+lines after it belong to it. The thermostat shows the face of its mode by itself; a mode without
+a face of its own gets the face for every mode, and a theme without `item=` lines the built-in
+dial. In the theme maker: the choice of the face above the components.
 
-**Mode auto in a face** (as the presets of the theme maker do it): show the one target with
+**Mode auto in one face for every mode** (as the presets of the theme maker do it): show the one target with
 `show={one_target}` instead of `show={heat_mode}`, and add the two targets side by side for mode
 auto, for example:
 

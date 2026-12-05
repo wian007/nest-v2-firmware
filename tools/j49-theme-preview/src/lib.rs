@@ -34,9 +34,10 @@ const DEFAULT_THEME: &str = include_str!("../../themes/default.theme");
 const FONTS: [(&str, &[u8]); 2] = [("sora.ttf", include_bytes!("../../themes/fonts/sora.ttf")), ("outfit.ttf", include_bytes!("../../themes/fonts/outfit.ttf"))];
 const LANGS: [(&str, &str); 2] = [("en", include_str!("../../lang/en.txt")), ("nl", include_str!("../../lang/nl.txt"))];
 /// The scenes the page can show: (key, what it is).
-const SCENES: [(&str, &str); 7] = [
+const SCENES: [(&str, &str); 8] = [
     ("heating", "Dial, heating"),
     ("idle", "Dial, at temperature"),
+    ("cool", "Dial, cooling"),
     ("auto", "Dial, mode auto (heat and cool)"),
     ("off", "Dial, heating off"),
     ("menu", "Menu"),
@@ -197,16 +198,19 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
             "heating" => (true, true, 21.5f32, 19.4f32),
             "idle" => (true, false, 20.0, 20.3),
             "auto" => (true, false, 19.5, 20.3),
+            "cool" => (true, false, 23.0, 24.1),
             _ => (false, false, 20.0, 19.4),
         };
         // mode auto: heat below `target`, cool above `cool_to`
         let auto = scene == "auto";
+        let cool = scene == "cool";
         let cool_to = 21.0f32;
         let num = |v: f32| format!("{v:.1}").replace('.', &decimal);
         let col = if !heat_mode { rgb(&m, "dim") } else if heating { rgb(&m, "heat") } else { rgb(&m, "accent") };
         let (state, state_col) = match scene {
             "heating" => (t("heating"), rgb(&m, "heat")),
-            "idle" => (t("idle"), rgb(&m, "ok")),
+            "idle" | "auto" => (t("idle"), rgb(&m, "ok")),
+            "cool" => (t("cooling"), rgb(&m, "info")),
             _ => (t("off"), rgb(&m, "dim")),
         };
         let whole_rest = num(target);
@@ -274,7 +278,7 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                     "now" => format!("{} 48%", t("now")),
                     "auto" => on(auto),
                     "one_target" => on(heat_mode && !auto),
-                    "cool_mode" | "cooling" => on(false),
+                    "cool_mode" | "cooling" => on(cool),
                     "heat_label" => t("heat").to_string(),
                     "cool_label" => t("cool").to_string(),
                     "saving" | "long_sleep" => on(false),
@@ -363,6 +367,8 @@ pub fn render(theme: &str, scene: &str, lang: &str) -> Vec<u8> {
                 (None, None)
             } else if auto {
                 (arc(a, waiting(hc), hc), arc(ang(cool_to), waiting(cc), cc))
+            } else if cool {
+                (None, arc(a, cc, cc))
             } else {
                 (arc(a, if heating { col } else { waiting(col) }, col), None)
             };

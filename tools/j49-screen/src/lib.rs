@@ -230,10 +230,10 @@ pub static FONT_TEXT: Mutex<String> = Mutex::new(String::new());
 /// The `item=` lines of the theme: the face of its own a skin may draw instead of the built-in
 /// dial (j49-screen-slint/src/face.rs). Empty for a theme without one.
 pub static FACE_LINES: Mutex<String> = Mutex::new(String::new());
-/// The faces a theme offers, and the one chosen in Settings (`face=` in the settings file).
-/// `item=` lines before any `face=` line are the face of the theme ("theme"); `face=<name>` starts
-/// a face with that name. "standard" (the built-in dial) is always there.
-pub static FACE_CHOICE: Mutex<String> = Mutex::new(String::new());
+/// The faces of a theme, one per mode: `item=` lines before any `face=` line are the face for
+/// every mode ("theme"); `face=heat`, `face=cool`, `face=auto` and `face=off` start the face for
+/// that mode. The face shown follows the mode by itself; a mode without a face of its own gets
+/// the face for every mode, and a theme without any gets the built-in dial ("standard").
 pub fn face_names() -> Vec<String> {
     let text = FACE_LINES.lock().unwrap().clone();
     let mut names: Vec<String> = Vec::new();
@@ -245,21 +245,23 @@ pub fn face_names() -> Vec<String> {
             names.push(section.clone());
         }
     }
-    names.push("standard".into());
     names
 }
-/// The face shown now: the chosen one if the theme has it, else the first.
+/// The face for the mode of now.
 pub fn face_current() -> String {
     let names = face_names();
-    let chosen = FACE_CHOICE.lock().unwrap().clone();
-    if names.contains(&chosen) { chosen } else { names[0].clone() }
-}
-/// The name of a face for the screen: STANDARD, the name of the theme, or the face's own name.
-pub fn face_label(name: &str) -> String {
-    match name {
-        "standard" => t("screen.face_standard").to_string(),
-        "theme" => UI_THEME.lock().unwrap().to_uppercase(),
-        n => n.to_uppercase(),
+    let want = match HVAC_MODE.load(Ordering::Relaxed) {
+        MODE_COOL => "cool",
+        MODE_AUTO => "auto",
+        MODE_OFF => "off",
+        _ => "heat",
+    };
+    if names.iter().any(|n| n == want) {
+        want.to_string()
+    } else if names.iter().any(|n| n == "theme") {
+        "theme".to_string()
+    } else {
+        "standard".to_string()
     }
 }
 pub fn apply_theme_text(text: &str) {
@@ -1951,7 +1953,7 @@ pub fn menu_page() -> ListPage {
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
 // The theme is not here either: it is chosen at the install and changed on the web page of the
 // thermostat (an uploaded theme file) or from the theme maker.
-pub const SETTINGS_ROWS: u32 = 9;
+pub const SETTINGS_ROWS: u32 = 8;
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1963,16 +1965,14 @@ pub fn settings_page() -> ListPage {
     let b = format!("{}%", BRIGHT.load(Ordering::Relaxed) * 100 / 120);
     let vol = format!("{}", VOLUME.load(Ordering::Relaxed));
     let (cv, cvc) = on_off(COOL_VIRTUAL.load(Ordering::Relaxed));
-    let face = face_label(&face_current());
     let rows: [(&str, &str, u32); SETTINGS_ROWS as usize] = [
         (t("screen.brightness"), b.as_str(), c::text()),
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
         (t("screen.cool_mqtt"), cv, cvc),
-        (t("screen.face"), face.as_str(), if face_names().len() > 1 { c::accent() } else { c::dim() }),
         (t("screen.updates"), ">", c::dim()),
-        (t("screen.restart"), if edit && row == 7 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.restart"), if edit && row == 6 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     let mut rows = ui_rows(&rows, row, edit);
@@ -2103,7 +2103,7 @@ fn update_click(page: &AtomicUsize, row: u32) {
         }
         5 => {
             EDIT.store(false, Ordering::Relaxed);
-            ROW.store(6, Ordering::Relaxed); // the cursor back on "Updates" in the settings
+            ROW.store(5, Ordering::Relaxed); // the cursor back on "Updates" in the settings
             page.store(P_SETTINGS, Ordering::Relaxed);
         }
         _ => {}
@@ -2277,9 +2277,6 @@ pub fn load_settings() {
     if let Ok(s) = std::fs::read_to_string(format!("{}/settings", SETTINGS_DIR)) {
         for l in s.lines() {
             if let Some((k, v)) = l.split_once('=') {
-                if k.trim() == "face" {
-                    *FACE_CHOICE.lock().unwrap() = v.trim().to_lowercase();
-                }
                 if let Ok(n) = v.trim().parse::<u32>() {
                     match k.trim() {
                         "wifi" => WIFI.store(n != 0, Ordering::Relaxed),
@@ -2297,12 +2294,11 @@ pub fn save_settings() {
     write_later(
         &format!("{}/settings", SETTINGS_DIR),
         format!(
-            "brightness={}\nvolume={}\nwifi={}\nringrev={}\n{}",
+            "brightness={}\nvolume={}\nwifi={}\nringrev={}\n",
             BRIGHT.load(Ordering::Relaxed),
             VOLUME.load(Ordering::Relaxed),
             WIFI.load(Ordering::Relaxed) as u32,
-            RING_REV.load(Ordering::Relaxed),
-            { let f = FACE_CHOICE.lock().unwrap().clone(); if f.is_empty() { String::new() } else { format!("face={f}\n") } }
+            RING_REV.load(Ordering::Relaxed)
         ),
     );
 }
@@ -2501,20 +2497,10 @@ pub fn click(page: &AtomicUsize) {
                     save_thermostat();
                 }
                 5 => {
-                    // the next face of the theme (its own ones, then the built-in dial)
-                    let names = face_names();
-                    if names.len() > 1 {
-                        let cur = face_current();
-                        let i = names.iter().position(|n| *n == cur).unwrap_or(0);
-                        *FACE_CHOICE.lock().unwrap() = names[(i + 1) % names.len()].clone();
-                        save_settings();
-                    }
-                }
-                6 => {
                     ROW.store(0, Ordering::Relaxed);
                     page.store(P_UPDATE, Ordering::Relaxed);
                 }
-                7 => {
+                6 => {
                     if edit {
                         save_settings();
                         flush_writes();

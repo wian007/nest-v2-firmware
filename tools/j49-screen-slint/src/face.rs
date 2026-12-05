@@ -117,7 +117,8 @@ fn pairs(s: &str) -> Vec<(String, String)> {
 }
 
 /// The face of a theme from its text: the `item=` lines.
-/// The first face of a theme (the theme maker shows that one).
+/// The face for every mode of a theme, else its first face (the preview of the theme maker gets
+/// the face it shows as the face for every mode).
 pub fn parse(theme: &str) -> Face {
     let first = theme
         .lines()
@@ -133,8 +134,9 @@ pub fn parse(theme: &str) -> Face {
         .unwrap_or_default();
     parse_named(theme, &first)
 }
-/// One face of a theme: `item=` lines before any `face=` line are "theme", `face=<name>` starts
-/// the face of that name; "standard" is the built-in dial (no components).
+/// One face of a theme: `item=` lines before any `face=` line are "theme" (every mode),
+/// `face=heat|cool|auto|off` starts the face of that mode; "standard" is the built-in dial (no
+/// components).
 pub fn parse_named(theme: &str, name: &str) -> Face {
     let mut face = Face::default();
     if name == "standard" {
