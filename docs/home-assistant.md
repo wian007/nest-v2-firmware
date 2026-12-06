@@ -91,8 +91,10 @@ want to a dashboard card (an Entities card or a History graph) yourself.
 The diagnostics do not keep the thermostat awake: they are measured while it is awake anyway and
 go out with the full round of values (every 60 s while awake, and after each wake).
 
-On the web page of the thermostat, under MQTT: **Diagnostics over MQTT** (`diagnostics=on` in
-`/var/lib/j49/mqtt.conf`). The thermostat then announces diagnostic sensors for its internal
+On the thermostat in Settings > **Diagnostics**, or on its web page under MQTT: **Diagnostics**
+(`on` in `/var/lib/j49/debug`; `diagnostics=on` in `/var/lib/j49/mqtt.conf` does the same). It
+also makes the screen program log every click of the ring (page, row, edit, mode before and
+after), which `j49-logkeep` keeps on flash. The thermostat then announces diagnostic sensors for its internal
 links; switched off again, the sensors are removed from Home Assistant.
 
 | Sensor | What |

@@ -1104,7 +1104,7 @@ fn state_json() -> String {
         g(&mq, "name", ""),
         g(&mq, "prefix", ""),
         mq.get("password").map(|s| !s.is_empty()).unwrap_or(false),
-        mq.get("diagnostics").map(|s| s == "on").unwrap_or(false),
+        mq.get("diagnostics").map(|s| s == "on").unwrap_or(false) || std::fs::read_to_string(p("/var/lib/j49/debug")).map(|s| s.trim() == "on").unwrap_or(false),
         if fresh(&ms, 90) { g(&ms, "state", "") } else { json_str("stopped") },
         g(&ms, "detail", ""),
     );
@@ -1313,7 +1313,9 @@ fn handle(mut s: TcpStream) {
             let v = kv_text(&r.body).get("diagnostics").cloned().unwrap_or_default();
             if v != "on" && v != "off" {
                 msg(&mut s, "400 Bad Request", "diagnostics=on|off")
-            } else if set_keys("/var/lib/j49/mqtt.conf", &[("diagnostics", v)], 0o600) {
+            } else if set_keys("/var/lib/j49/mqtt.conf", &[("diagnostics", v.clone())], 0o600) {
+                // one setting with Settings > Diagnostics on the thermostat
+                let _ = std::fs::write(p("/var/lib/j49/debug"), format!("{v}\n"));
                 json(&mut s, "200 OK", &state_json())
             } else {
                 msg(&mut s, "500 Internal Server Error", tw("err.save"))

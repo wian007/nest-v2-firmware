@@ -1953,7 +1953,15 @@ pub fn menu_page() -> ListPage {
 // /var/lib/j49/ui), because the names Home Assistant gets follow it.
 // The theme is not here either: it is chosen at the install and changed on the web page of the
 // thermostat (an uploaded theme file) or from the theme maker.
-pub const SETTINGS_ROWS: u32 = 8;
+pub const SETTINGS_ROWS: u32 = 9;
+/// Settings > Diagnostics: extra information for finding faults. On: j49-mqtt publishes the
+/// buses as diagnostic sensors, and this program logs every click (page, row, what it did).
+/// One setting for the thermostat and its web page: `on` or `off` in DEBUG_FILE.
+pub const DEBUG_FILE: &str = "/var/lib/j49/debug";
+pub static DEBUG: AtomicBool = AtomicBool::new(false);
+pub fn load_debug() {
+    DEBUG.store(std::fs::read_to_string(DEBUG_FILE).map(|s| s.trim() == "on").unwrap_or(false), Ordering::Relaxed);
+}
 pub fn settings_page() -> ListPage {
     let (row, edit) = (ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed));
     let (w, wc) = on_off(WIFI.load(Ordering::Relaxed));
@@ -1965,14 +1973,16 @@ pub fn settings_page() -> ListPage {
     let b = format!("{}%", BRIGHT.load(Ordering::Relaxed) * 100 / 120);
     let vol = format!("{}", VOLUME.load(Ordering::Relaxed));
     let (cv, cvc) = on_off(COOL_VIRTUAL.load(Ordering::Relaxed));
+    let (dg, dgc) = on_off(DEBUG.load(Ordering::Relaxed));
     let rows: [(&str, &str, u32); SETTINGS_ROWS as usize] = [
         (t("screen.brightness"), b.as_str(), c::text()),
         (t("screen.volume"), vol.as_str(), c::text()),
         (t("screen.wifi"), w, wc),
         (t("screen.hotspot"), h, hc),
         (t("screen.cool_mqtt"), cv, cvc),
+        (t("screen.diagnostics"), dg, dgc),
         (t("screen.updates"), ">", c::dim()),
-        (t("screen.restart"), if edit && row == 6 { t("screen.click_yes") } else { "" }, c::error()),
+        (t("screen.restart"), if edit && row == 7 { t("screen.click_yes") } else { "" }, c::error()),
         (t("screen.back"), "", c::dim()),
     ];
     let mut rows = ui_rows(&rows, row, edit);
@@ -2103,7 +2113,7 @@ fn update_click(page: &AtomicUsize, row: u32) {
         }
         5 => {
             EDIT.store(false, Ordering::Relaxed);
-            ROW.store(5, Ordering::Relaxed); // the cursor back on "Updates" in the settings
+            ROW.store(6, Ordering::Relaxed); // the cursor back on "Updates" in the settings
             page.store(P_SETTINGS, Ordering::Relaxed);
         }
         _ => {}
@@ -2330,6 +2340,7 @@ pub fn spawn_housekeeping() {
                 load_thermostat();
             }
             load_hvac_modes();
+            load_debug();
             let link = if !WIFI.load(Ordering::Relaxed) {
                 0
             } else if wlan_up() && iface_ip("wlan0").is_some() {
@@ -2396,7 +2407,17 @@ pub fn spawn_control() {
     });
 }
 
+/// A click of the ring. With Settings > Diagnostics on, it is logged with what it did.
 pub fn click(page: &AtomicUsize) {
+    if !DEBUG.load(Ordering::Relaxed) {
+        return click_do(page);
+    }
+    let st = |page: &AtomicUsize| format!("page {} row {} edit {} mode {}", page.load(Ordering::Relaxed), ROW.load(Ordering::Relaxed), EDIT.load(Ordering::Relaxed) as u8, HVAC_MODE.load(Ordering::Relaxed));
+    let before = st(page);
+    click_do(page);
+    eprintln!("click: {before} -> {}", st(page));
+}
+fn click_do(page: &AtomicUsize) {
     if skin().click(page) {
         return;
     }
@@ -2501,10 +2522,15 @@ pub fn click(page: &AtomicUsize) {
                     save_thermostat();
                 }
                 5 => {
+                    let on = !DEBUG.fetch_xor(true, Ordering::Relaxed);
+                    let _ = std::fs::create_dir_all("/var/lib/j49");
+                    let _ = std::fs::write(DEBUG_FILE, if on { "on\n" } else { "off\n" });
+                }
+                6 => {
                     ROW.store(0, Ordering::Relaxed);
                     page.store(P_UPDATE, Ordering::Relaxed);
                 }
-                6 => {
+                7 => {
                     if edit {
                         save_settings();
                         flush_writes();
@@ -2828,6 +2854,7 @@ pub fn run(the_skin: &'static dyn Skin) {
     load_settings();
     load_thermostat();
     load_hvac_modes();
+    load_debug();
     let activity = Arc::new(AtomicU64::new(0));
     skin().start(once);
     if !once {

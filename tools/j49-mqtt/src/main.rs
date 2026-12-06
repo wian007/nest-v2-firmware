@@ -16,6 +16,7 @@ mod diag;
 /// The buses as diagnostics over MQTT (diagnostics=on in mqtt.conf; diag.rs).
 fn diagnostics_on() -> bool {
     kv("/var/lib/j49/mqtt.conf").get("diagnostics").map(|s| s == "on").unwrap_or(false)
+        || std::fs::read_to_string(p("/var/lib/j49/debug")).map(|s| s.trim() == "on").unwrap_or(false)
 }
 
 fn root() -> String {
@@ -72,9 +73,10 @@ fn status(state: &str, detail: &str) {
 }
 /// Changes when the broker settings or the language are written (j49-web does that): time to
 /// connect again and to announce the entities again.
-fn cfg_stamp() -> (Option<std::time::SystemTime>, Option<std::time::SystemTime>) {
+fn cfg_stamp() -> (Option<std::time::SystemTime>, Option<std::time::SystemTime>, Option<std::time::SystemTime>) {
     let m = |f: &str| std::fs::metadata(p(f)).and_then(|m| m.modified()).ok();
-    (m("/var/lib/j49/mqtt.conf"), m("/var/lib/j49/ui"))
+    // (the debug file: Settings > Diagnostics adds or removes the diagnostic sensors)
+    (m("/var/lib/j49/mqtt.conf"), m("/var/lib/j49/ui"), m("/var/lib/j49/debug"))
 }
 
 // ---------------- texts: the names of the entities, per language ----------------
