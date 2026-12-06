@@ -33,8 +33,9 @@ function say(msg, kind) { const s = $("state"); s.textContent = msg; s.className
 const hex = v => /^[0-9a-fA-F]{6}$/.test(v || "") ? v.toLowerCase() : null;
 const fileName = name => (name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "my-theme";
 
-/** The theme as the file the thermostat reads. */
-function themeText() {
+/** The theme as the file the thermostat reads. `only`: a list of components to give as the face
+ * for every mode instead of the faces (for the preview, which draws that one). */
+function themeText(only = null) {
   const lines = [
     "# " + th.name + ": made with the J49 theme maker (" + location.origin + location.pathname + ").",
     "# Put it in /var/lib/j49/themes/ on the thermostat, or choose it on the installer page (step 7).",
@@ -44,15 +45,31 @@ function themeText() {
   ];
   for (const k of COLOURS) lines.push(k + "=" + th[k]);
   for (const k of ["splash_text", "font_display", "font_text", "web_font", "dial"]) if (th[k] !== undefined && th[k] !== "") lines.push(k + "=" + th[k]);
-  if (items.length) {
-    lines.push("# the dial, as components of its own (docs/themes.md, \"Your own dial\")");
-    for (const it of items) lines.push(itemLine(it));
+  if (only) {
+    for (const it of only) lines.push(itemLine(it));
+  } else if (faces.some(f => f.items.length)) {
+    lines.push("# the dial, as components of its own (docs/themes.md, \"Your own dial\"): first the face for every");
+    lines.push("# mode; face=heat, face=cool, face=auto, face=off start the face of that mode (the thermostat");
+    lines.push("# shows it by itself in that mode)");
+    for (const f of faces) {
+      if (!f.items.length) continue;
+      if (f.name) lines.push("face=" + f.name);
+      for (const it of f.items) lines.push(itemLine(it));
+    }
   }
   return lines.join("\n") + "\n";
 }
 
 // ---------- the face: a dial of components (item= lines; docs/themes.md, src/face.rs) ----------
-let items = [];  // [{kind, p: {key: value}}]
+// the faces of the theme, one per mode: "" (every mode, no face= line), then heat, cool, auto,
+// off (face=<mode>); a mode without components uses the face for every mode. items is the face
+// being edited.
+const MODES = ["", "heat", "cool", "auto", "off"];
+const MODE_SCENE = { heat: "heating", cool: "cool", auto: "auto", off: "off" };
+const SCENE_MODE = { heating: "heat", idle: "heat", cool: "cool", auto: "auto", off: "off" };
+let faces = MODES.map(name => ({ name, items: [] }));
+let fcur = 0;
+let items = faces[0].items;  // [{kind, p: {key: value}}]
 let sel = -1;    // the selected component
 const KINDS = ["text", "box", "bar", "arc", "icon", "disc", "ring", "roomtick"];
 // the keys a component of each kind has, in the order of the editor
@@ -84,8 +101,12 @@ item=ring r=152
 item=roomtick
 item=icon icon=flame x=153 y=50 size=16 color=heat show={heating}
 item=text x=0 y=68 w=320 size=16 color=state value={state}
-item=text x=0 y=84 w=180 size=58 font=display color=text align=right value={target_whole} show={heat_mode}
-item=text x=183 y=94 size=26 font=display color=text align=left value={target_rest} show={heat_mode}
+item=text x=0 y=84 w=180 size=58 font=display color=text align=right value={target_whole} show={one_target}
+item=text x=183 y=94 size=26 font=display color=text align=left value={target_rest} show={one_target}
+item=text x=20 y=90 w=130 size=40 font=display color=heat align=right value={heat_to} show={auto}
+item=text x=20 y=136 w=130 size=11 color=heat align=right value={heat_label} show={auto}
+item=text x=170 y=90 w=130 size=40 font=display color=info align=left value={cool_to} show={auto}
+item=text x=170 y=136 w=130 size=11 color=info align=left value={cool_label} show={auto}
 item=text x=0 y=96 w=320 size=48 color=dim value={off_text} show=!heat_mode
 item=text x=0 y=160 w=320 size=26 font=display color=info value={room}
 item=text x=0 y=204 w=320 size=14 color=dim value={now}
@@ -97,8 +118,12 @@ item=roomtick
 item=text x=0 y=40 w=320 size=15 color=dim value={clock}
 item=icon icon=flame x=153 y=64 size=16 color=heat show={heating}
 item=text x=0 y=84 w=320 size=14 color=state value={state}
-item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={heat_mode}
-item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={heat_mode}
+item=text x=0 y=102 w=320 size=96 font=display color=strong value={target_whole} show={one_target}
+item=text x=214 y=118 w=60 size=30 font=display color=dim align=left value={target_rest} show={one_target}
+item=text x=10 y=112 w=145 size=56 font=display color=heat align=right value={heat_to} show={auto}
+item=text x=10 y=176 w=145 size=12 color=heat align=right value={heat_label} show={auto}
+item=text x=165 y=112 w=145 size=56 font=display color=info align=left value={cool_to} show={auto}
+item=text x=165 y=176 w=145 size=12 color=info align=left value={cool_label} show={auto}
 item=text x=0 y=124 w=320 size=56 color=dim value={off_text} show=!heat_mode
 item=box x=90 y=214 w=140 h=1 color=line
 item=icon icon=drop x=100 y=228 size=14 color=info
@@ -123,6 +148,39 @@ function parseItems(text) {
     out.push({ kind: ps[0][0], p: Object.fromEntries(ps.slice(1)) });
   }
   return out;
+}
+/** The faces of a theme file: item= lines before any face= line (every mode), then one per
+ * face=<mode> line. Other face names are kept out (the thermostat does not use them). */
+function parseFaces(text) {
+  const out = MODES.map(name => ({ name, items: [] }));
+  let cur = out[0];
+  for (const l of text.split("\n").map(x => x.trim())) {
+    if (l.startsWith("face=")) { cur = out.find(f => f.name === l.slice(5).trim().toLowerCase()) || null; continue; }
+    const one = parseItems(l);
+    if (one.length && cur) cur.items.push(one[0]);
+  }
+  return out;
+}
+/** The face the thermostat shows in a scene: that of its mode, else the face for every mode. */
+function faceFor(sc) {
+  const f = faces.find(f => f.name && f.name === SCENE_MODE[sc]);
+  return f && f.items.length ? f.items : faces[0].items;
+}
+function renderFaces() {
+  const s = $("f-face"); s.textContent = "";
+  faces.forEach((f, i) => {
+    const o = document.createElement("option"); o.value = i;
+    o.textContent = T("tm.faces." + (f.name || "all")) + (f.name && !f.items.length ? " — " + T("tm.faces.same") : "");
+    s.appendChild(o);
+  });
+  s.value = fcur;
+  $("f-face-copy").disabled = fcur === 0;
+}
+function useFace(i) {
+  fcur = i; items = faces[i].items; sel = -1;
+  // show the scene of that mode
+  if (faces[i].name) { scene = MODE_SCENE[faces[i].name]; document.querySelectorAll("#scenes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.scene === scene)); }
+  renderFaces(); renderList(); changed();
 }
 function itemLine(it) {
   return "item=" + it.kind + Object.entries(it.p).filter(([, v]) => v !== "").map(([k, v]) => " " + k + "=" + (/[\s"]/.test(v) ? '"' + v.replace(/"/g, "") + '"' : v)).join("");
@@ -274,14 +332,21 @@ function setupFace() {
     const v = e.target.value;
     if (v === "own") return;
     if (items.length && !confirm(T("tm.face.replace"))) { e.target.value = ""; return; }
-    items = v ? parseItems(PRESETS[v]) : []; sel = -1; faceChanged();
+    items = faces[fcur].items = v ? parseItems(PRESETS[v]) : []; sel = -1; faceChanged();
+  };
+  $("f-face").onchange = e => useFace(parseInt(e.target.value, 10));
+  // a face of a mode starts as a copy of the face for every mode
+  $("f-face-copy").onclick = () => {
+    if (fcur === 0) return;
+    if (items.length && !confirm(T("tm.face.replace"))) return;
+    items = faces[fcur].items = faces[0].items.map(it => ({ kind: it.kind, p: { ...it.p } })); sel = -1; renderFaces(); faceChanged();
   };
   setupDrag();
 }
 
 
-function load(values, its = []) {
-  items = its; sel = -1;
+function load(values, fs = null) {
+  faces = fs || MODES.map(name => ({ name, items: [] })); fcur = 0; items = faces[0].items; sel = -1;
   // read as the thermostat reads a theme: flat unless it says soft, no gradient without a
   // second colour (apply_theme in tools/j49-screen/src/lib.rs)
   values = { style: "flat", ...values };
@@ -298,9 +363,10 @@ function load(values, its = []) {
   th.dial = String(Math.min(30, Math.max(6, parseInt(th.dial, 10) || 16)));
   th.name = (th.name || "").toUpperCase().slice(0, 16);
   th.splash_text = (th.splash_text || "").slice(0, 8);
-  delete th.item;
+  delete th.item; delete th.face;
   fill();
   ensureFont(th.font_display); ensureFont(th.font_text);
+  renderFaces();
   renderList();
 }
 
@@ -338,13 +404,14 @@ function fontOptions() {
   }
 }
 function paint(canvas, key) {
-  const px = render(themeText(), key, lang);
+  // the main screen draws the face being edited; the small ones what the thermostat would show
+  const px = render(themeText(canvas.id === "screen" ? items : faceFor(key)), key, lang);
   const img = new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), 320, 320);
   canvas.getContext("2d").putImageData(img, 0, 0);
 }
 function draw() {
   paint($("screen"), scene);
-  if (["heating", "idle", "off"].includes(scene)) overlay($("screen"));
+  if (["heating", "idle", "off", "auto", "cool"].includes(scene)) overlay($("screen"));
   for (const c of document.querySelectorAll("#all canvas")) paint(c, c.dataset.scene);
   $("screen").setAttribute("aria-label", T("tm.scene." + scene));
 }
@@ -385,7 +452,7 @@ function build() {
     const v = parse(text);
     if (!COLOURS.some(k => hex(v[k]))) { say(T("tm.not_a_theme"), "bad"); return; }
     if (!v.name) v.name = f.name.replace(/\.theme$/, "").toUpperCase();
-    load(v, parseItems(text)); store.set(DRAFT, themeText());
+    load(v, parseFaces(text)); store.set(DRAFT, themeText());
     say(T("tm.opened").replace("{file}", f.name), "ok");
   };
   // The thermostat's own page gets the theme in its address (#theme=...): this page is on
@@ -412,6 +479,7 @@ async function setLang(code) {
   document.querySelectorAll("[data-t]").forEach(e => e.textContent = T(e.dataset.t));
   document.querySelectorAll("#scenes button").forEach(b => b.textContent = T("tm.scene." + b.dataset.scene));
   fontOptions();
+  renderFaces();
   renderList();
   if (ready) draw();
 }
@@ -432,7 +500,7 @@ base = parse(await getText("themes/default.theme"));
 base.name = "";
 const draft = store.get(DRAFT);
 setupFace();
-load(draft ? parse(draft) : { ...base, name: "" }, draft ? parseItems(draft) : []);
+load(draft ? parse(draft) : { ...base, name: "" }, draft ? parseFaces(draft) : undefined);
 await setLang(store.get("j49.lang") || ((navigator.language || "en").slice(0, 2)));
 try {
   await init();
