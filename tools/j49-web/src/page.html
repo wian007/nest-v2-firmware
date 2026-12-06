@@ -154,6 +154,8 @@ button.danger{border-color:var(--red);color:var(--red)}
     <div class="seg"><button id="sk-up" data-t="skin.upload">Upload</button><button id="sk-rm" data-t="skin.remove">Remove</button></div><input type="file" id="sk-file" hidden></div>
   <div class="row"><div class="what"><span data-t="report">Report for the developers</span><small data-t="report.help">What the backplate tells about itself (its firmware, the wires). Helps with backplates we do not have. Nothing secret is in it.</small></div>
     <a class="button" href="/api/report" download="j49-report.txt" data-t="report.get">Download</a></div>
+  <div class="row" id="log-row" hidden><div class="what"><span data-t="log">Log</span><small data-t="log.help">The newest lines of the log of the thermostat, kept on its flash memory (also after a restart). Shown while Diagnostics is on.</small></div>
+    <a class="button" href="/api/log" download="j49-log.txt" data-t="report.get">Download</a></div>
   <div class="row" id="font-row" hidden><div class="what" data-t="font">Large digits</div>
     <select id="d-font" aria-label="font" data-ta="aria.font"><option value="1" data-t="font.dots">Dots</option><option value="0" data-t="font.blocks">Blocks</option><option value="2" data-t="font.smooth">Smoothed</option><option value="4" data-t="font.thin">Thin strokes</option><option value="3" data-t="font.segments">Seven-segment</option></select></div>
   <div class="row"><div class="what"><span data-t="offset">Temperature correction</span><small data-t="offset.help">Added to the measured temperature. The device warms its own sensor.</small></div>
@@ -320,6 +322,7 @@ function paint() {
   dot.className = "dot" + (m.state === "connected" ? " ok" : m.state === "unconfigured" ? "" : " bad");
   if (!mqDirty) {
     $("mqd-off").classList.toggle("on", !m.diagnostics); $("mqd-on").classList.toggle("on", !!m.diagnostics);
+    $("log-row").hidden = !m.diagnostics;
     $("mq-host").value = m.host; $("mq-port").value = m.port; $("mq-user").value = m.user; $("mq-name").value = m.name;
     $("mq-name").placeholder = T("mqtt.name.default") + " " + (st.device.mac || "").replace(/:/g, "").slice(-4).toUpperCase();
     $("mq-pass").placeholder = m.has_password ? T("password.keep") : T("none");

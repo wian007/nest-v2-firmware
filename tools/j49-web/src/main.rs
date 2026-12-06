@@ -1414,6 +1414,16 @@ fn handle(mut s: TcpStream) {
             Err(e) => msg(&mut s, "400 Bad Request", &e),
         },
         // a report of the backplate for the developers (bpd report): a text file to save
+        // the log kept on flash (j49-logkeep), older half first; only with Diagnostics on
+        ("GET", "/api/log") => {
+            if std::fs::read_to_string(p("/var/lib/j49/debug")).map(|s| s.trim() == "on").unwrap_or(false) {
+                let mut body = std::fs::read_to_string(p("/var/lib/j49-log/messages.1")).unwrap_or_default();
+                body.push_str(&std::fs::read_to_string(p("/var/lib/j49-log/messages")).unwrap_or_default());
+                respond(&mut s, "200 OK", "text/plain; charset=utf-8", "Content-Disposition: attachment; filename=\"j49-log.txt\"\r\n", &body)
+            } else {
+                msg(&mut s, "403 Forbidden", tw("log.off"))
+            }
+        }
         ("GET", "/api/report") => {
             let body = std::process::Command::new(p("/usr/bin/bpd")).arg("report").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
             respond(&mut s, "200 OK", "text/plain; charset=utf-8", "Content-Disposition: attachment; filename=\"j49-report.txt\"\r\n", &body)
