@@ -190,6 +190,22 @@ const HIST_KEEP: u64 = 6 * 3600;
 const TREND_SPAN: u64 = 4 * 3600;
 /// Falling ends when the trend is back above this (V per 4 h): no going to and fro.
 const TREND_HYSTERESIS: f32 = 0.01;
+/// A falling trend counts only below this voltage, and ends at or above TREND_FULL: a full
+/// battery on a charger stays at one value, its trend is about 0 and never reaches the
+/// hysteresis (seen 6 December 2026: the saving mode stayed on at 3.95 V).
+const TREND_BELOW: f32 = 3.80;
+const TREND_FULL: f32 = 3.85;
+/// Whether the battery runs down: the trend and the voltage of now, and whether it did before.
+fn falling_now(trend: Option<f32>, volts: Option<f32>, was: bool) -> bool {
+    if volts.map(|v| v >= TREND_FULL).unwrap_or(false) {
+        return false;
+    }
+    match trend {
+        Some(t) if was => t < TREND_HYSTERESIS,
+        Some(t) => t < 0.0 && volts.map(|v| v < TREND_BELOW).unwrap_or(false),
+        None => was,
+    }
+}
 fn hist_load() -> Vec<(u64, u64)> {
     std::fs::read_to_string(HIST)
         .unwrap_or_default()
@@ -566,11 +582,7 @@ fn run() {
         }
         let trend = trend_4h(&hist, now_t);
         TREND_MV.store(trend.map(|v| (v * 1000.0).round() as i64).unwrap_or(i64::MIN), std::sync::atomic::Ordering::Relaxed);
-        let fall = c.trend && match trend {
-            Some(v) if falling => v < TREND_HYSTERESIS,
-            Some(v) => v < 0.0,
-            None => falling,
-        };
+        let fall = c.trend && falling_now(trend, battery_volts(), falling);
         if fall != falling {
             let tv = trend.map(|v| format!("{v:+.3} V per 4 h")).unwrap_or_else(|| "?".into());
             println!("{}", if fall { format!("battery trend {tv}: falling, saving mode on") } else { format!("battery trend {tv}: no longer falling") });
@@ -731,5 +743,15 @@ mod tests {
         // rising
         let up: Vec<(u64, u64)> = h.iter().rev().enumerate().map(|(k, (_, mv))| (now - 4 * 3600 + k as u64 * 600, *mv)).collect();
         assert!(trend_4h(&up, now).unwrap() > 0.05);
+    }
+    #[test]
+    fn falling_needs_a_low_battery() {
+        // falling and low: on; falling but high: off; on until the trend rises or it is full
+        assert!(falling_now(Some(-0.1), Some(3.70), false));
+        assert!(!falling_now(Some(-0.1), Some(3.82), false));
+        assert!(falling_now(Some(0.0), Some(3.82), true));
+        assert!(!falling_now(Some(0.0), Some(3.95), true)); // full on a charger
+        assert!(!falling_now(Some(0.02), Some(3.75), true));
+        assert!(falling_now(None, Some(3.70), true));
     }
 }

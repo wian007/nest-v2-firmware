@@ -301,8 +301,10 @@ the battery voltage goes into `/var/lib/j49/battery.hist` (the last 6 hours; it 
 restart). The trend is the change over the last 4 hours, in V per 4 hours (the mean of the last
 three values minus that of the first three, scaled to 4 hours); it is known after 3.5 hours of
 values. In Home Assistant: the sensor Battery trend (4 h); in `/run/j49-sleep.state`: `trend=`.
-Below 0 (`trend=on`, the default): the saving mode, and below `trend_long_batt=` (3.70 V) also
-the long sleep. It ends when the trend is above +0.01 V per 4 hours again.
+Below 0 and with the battery below 3.80 V (`trend=on`, the default): the saving mode, and below
+`trend_long_batt=` (3.70 V) also the long sleep. It ends when the trend is above +0.01 V per 4
+hours again, or the battery is at 3.85 V or more (a full battery on a charger stays at one value,
+its trend never rises above 0).
 
 **Shown:** while the saving mode or the long sleep is on, the dial shows a battery with a
 warning triangle with an exclamation mark over its left end, left of the WiFi icon, in grey. In Home Assistant: the binary sensor Battery saving, and the sensor Battery mode.
