@@ -17,7 +17,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Which skins
         id: which
         run: |
@@ -42,7 +42,7 @@ jobs:
             echo "skin interface: $(grep -o 'SKIN_API: u32 = [0-9]*' tools/j49-screen/src/lib.rs)" > "out/$s/README.txt"
             echo "Upload j49-screen on the web page of the thermostat: Device > Own screen program." >> "out/$s/README.txt"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: j49-screen-skins
           path: out/
