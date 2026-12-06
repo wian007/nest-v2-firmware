@@ -119,3 +119,12 @@ To look at a page on the PC before you build for the thermostat, build for the P
 
 A skin is the screen program with your pages, but also with the code of the version you built
 it from: build it from the same version as the system on the thermostat, so the two fit.
+
+## When the program changes
+
+A skin replaces whole `.slint` files. The structs in them that the program fills (`DialInfo`,
+`FaceItem`, `RowData`, ...) must keep every field of the program's own copy in
+`tools/j49-screen-slint/ui/`: a field that is missing stops the build ("struct ... has no field
+named ..."). When a new version adds fields, add them to your copy too; you may leave them
+unused. (Seen 6 December 2026: the example skin lacked the fields for mode auto and battery
+saving.)

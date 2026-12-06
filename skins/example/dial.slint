@@ -28,6 +28,20 @@ export struct DialInfo {
     clock: string,
     wifi-link: int,
     wifi-bars: int,
+    // the fields below are filled by the program too; a skin may leave them unused, but its copy
+    // of DialInfo must have every field of tools/j49-screen-slint/ui/dial.slint
+    // mode auto: two targets, heat and cool, each with a word under it
+    auto: bool,
+    heat-text: string,
+    cool-text: string,
+    heat-label: string,
+    cool-label: string,
+    heat-color: color,
+    cool-color: color,
+    // the battery modes of j49-sleep: 0 normal, 1 saving, 2 long sleep
+    battery-mode: int,
+    // the face of the theme shows the battery icon itself (icon=battery)
+    face-battery: bool,
 }
 
 // One component of the face of a theme (src/face.rs): kind 0 text, 1 box, 2 bar, 3 arc, 4 icon,
