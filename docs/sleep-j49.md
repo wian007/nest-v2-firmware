@@ -203,7 +203,10 @@ What changed:
   a panic in it: `panic = "unwind"` in Cargo.toml) does not stop `bpd`: it waits 4 to 64 s and
   does the handshake again on the same open port.
 - `j49-logkeep` keeps the newest log lines in `/var/lib/j49-log/messages` (and `messages.1`, at
-  most 256 kB each) on the root partition, without the raw frames of the backplate. A persistent
+  most 256 kB each) on the root partition, without the raw frames of the backplate, without the
+  second copy of each kernel line (through syslog), and of a kernel warning only its WARNING line
+  (the omapdrm warning at every suspend filled the files within hours, 7 December). At each start
+  the last 64 kB of the previous start go to `previous-boot`. A persistent
   journal is not possible: jffs2 has no writable mmap. The `log` partition is not used: it holds
   the stock software's pages (our ECC cannot read them) and a jffs2 mount of it fails with ENOMEM
   (an order-4 allocation in `jffs2_sum_init`).

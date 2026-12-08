@@ -1417,7 +1417,14 @@ fn handle(mut s: TcpStream) {
         // the log kept on flash (j49-logkeep), older half first; only with Diagnostics on
         ("GET", "/api/log") => {
             if std::fs::read_to_string(p("/var/lib/j49/debug")).map(|s| s.trim() == "on").unwrap_or(false) {
-                let mut body = std::fs::read_to_string(p("/var/lib/j49-log/messages.1")).unwrap_or_default();
+                // the end of the previous start first (j49-logkeep puts it aside at each start)
+                let mut body = String::new();
+                if let Ok(prev) = std::fs::read_to_string(p("/var/lib/j49-log/previous-boot")) {
+                    body.push_str("=== the end of the previous start (previous-boot) ===\n");
+                    body.push_str(&prev);
+                    body.push_str("\n=== this start (messages.1, messages) ===\n");
+                }
+                body.push_str(&std::fs::read_to_string(p("/var/lib/j49-log/messages.1")).unwrap_or_default());
                 body.push_str(&std::fs::read_to_string(p("/var/lib/j49-log/messages")).unwrap_or_default());
                 respond(&mut s, "200 OK", "text/plain; charset=utf-8", "Content-Disposition: attachment; filename=\"j49-log.txt\"\r\n", &body)
             } else {

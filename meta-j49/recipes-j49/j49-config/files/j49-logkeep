@@ -2,13 +2,32 @@
 # Keep the newest log lines on the flash memory, so that they are still there after a crash or a
 # cold restart (the journal lives in RAM). At most two files of 256 kB: messages and messages.1.
 # jffs2 has no writable mmap, so a persistent journal is not possible; this is a plain text copy.
+#
+# At each start the end of what the last start wrote (64 kB) is put aside in previous-boot: the
+# lines just before an unexpected restart stay, however much the new start writes.
 D=/var/lib/j49-log
 mkdir -p "$D"
+if [ -s "$D/messages" ] || [ -s "$D/messages.1" ]; then
+    cat "$D/messages.1" "$D/messages" 2>/dev/null | tail -c 65536 > "$D/previous-boot.tmp" && mv -f "$D/previous-boot.tmp" "$D/previous-boot"
+fi
 echo "--- j49-logkeep: boot $(cat /proc/sys/kernel/random/boot_id) at $(date "+%F %T %Z")" >> "$D/messages"
 exec journalctl -f -b -o short-iso --no-hostname | awk -v f="$D/messages" -v max=262144 '
 BEGIN { cmd = "wc -c < " f; cmd | getline n; close(cmd); n += 0 }
 # the raw frames of the backplate (bpd "rx"/"tx" lines, up to 700 bytes each, every few
 # seconds) would fill 256 kB within the hour: they are left out, the decisions of bpd stay
 /bpd\[[0-9]+\]: \[ *[0-9.]+\] (rx|tx) / { next }
-{ print >> f; fflush(f); n += length($0) + 1
-  if (n > max) { close(f); system("mv -f " f " " f ".1"); n = 0 } }'
+# the kernel lines come twice: from the kernel ("kernel:") and again through syslog
+# ("kernel[123]:"); the second copy is left out
+/ kernel\[[0-9]+\]: / { next }
+# A kernel warning: "cut here", the WARNING line, about 40 lines of registers and call trace,
+# "end trace". Only the WARNING line is kept: the omapdrm warning at every suspend
+# (omap_plane_atomic_check, some 200 times a day) filled the files within hours (7 December).
+/ kernel: -+\[ cut here \]-+/ { warn = 1; next }
+warn && / kernel: WARNING: / { line($0); next }
+warn && / kernel: ---\[ end trace / { warn = 0; next }
+warn { if (++wn > 80) { warn = 0; wn = 0 } next }
+{ wn = 0; line($0) }
+function line(s) {
+    print s >> f; fflush(f); n += length(s) + 1
+    if (n > max) { close(f); system("mv -f " f " " f ".1"); n = 0 }
+}'
