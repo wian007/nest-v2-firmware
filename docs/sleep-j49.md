@@ -309,6 +309,16 @@ Below 0 and with the battery below 3.80 V (`trend=on`, the default): the saving 
 hours again, or the battery is at 3.85 V or more (a full battery on a charger stays at one value,
 its trend never rises above 0).
 
+**A lost network** (since 9 December 2026, as the stock software does it: its `nlclient` has a
+"network disconnect backoff" and switches the WiFi off only "due to low battery"): the WiFi stays
+on and the head unit goes on sleeping. At a wake after 1, 2, 5, 10 and then every 20 minutes it
+tries again (`wpa_cli reassociate`) and stays awake up to 45 s for an address. After a boot it
+waits up to 3 minutes. The WiFi goes off only below 3.45 V and on again from 3.60 V. Before, the
+saving mode switched the WiFi off as soon as the network was gone, and it stayed off until the
+battery was back (thermostat B on 9 December). In Home Assistant: WiFi outages (since the start)
+and Last WiFi outage (seconds); in `/run/j49-sleep.state`: `net_outages=`, `net_last_outage=`,
+`net_down=`.
+
 **Shown:** while the saving mode or the long sleep is on, the dial shows a battery with a
 warning triangle with an exclamation mark over its left end, left of the WiFi icon, in grey. In Home Assistant: the binary sensor Battery saving, and the sensor Battery mode.
 

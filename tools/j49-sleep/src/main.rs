@@ -334,7 +334,10 @@ fn blocker(c: &Cfg, awake_since: Instant, save: bool) -> Result<u64, &'static st
         return Err("wifi-setup");
     }
     let wifi_wanted = num(&kv("/var/lib/j49-screen/settings"), "wifi").unwrap_or(1) != 0;
-    if wifi_wanted && !save && own_ip().is_none() && awake_since.elapsed() < Duration::from_secs(180) {
+    // (only within the window of a try: after a boot, and after each new try of the backoff in
+    // run(); between tries the head unit sleeps, as the stock software did)
+    let _ = (save, awake_since);
+    if wifi_wanted && own_ip().is_none() && unix_now() < NET_WAIT_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("wifi");
     }
     if let Some(ka) = mqtt_keepalive() {
@@ -436,7 +439,9 @@ fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: 
     let batt = battery_volts().map(|v| format!("{v:.2}")).unwrap_or_default();
     let tr = TREND_MV.load(std::sync::atomic::Ordering::Relaxed);
     let trend = if tr == i64::MIN { String::new() } else { format!("{:.3}", tr as f32 / 1000.0) };
-    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ntrend={trend}\ni2c_stuck={}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
+    let (o, lo, ds) = (NET_OUTAGES.load(std::sync::atomic::Ordering::Relaxed), NET_LAST_OUTAGE.load(std::sync::atomic::Ordering::Relaxed), NET_DOWN_SINCE.load(std::sync::atomic::Ordering::Relaxed));
+    let down = if ds > 0 { unix_now().saturating_sub(ds) } else { 0 };
+    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ntrend={trend}\ni2c_stuck={}\nnet_outages={o}\nnet_last_outage={lo}\nnet_down={down}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
         let _ = std::fs::rename(&tmp, STATE);
     }
 }
@@ -558,6 +563,23 @@ fn sleep_once(c: &Cfg, secs: u64) -> Option<(u64, String)> {
 }
 
 static LONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Until this unix time the head unit stays awake to wait for the network (blocker).
+static NET_WAIT_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A lost network, as the stock software handles it ("network disconnect backoff" in nlclient):
+/// the WiFi stays on, the head unit goes on sleeping, and at a wake after each of these pauses
+/// it tries again (wpa_supplicant reassociates) and waits NET_TRY_WAIT seconds for an address.
+const NET_BACKOFF: [u64; 5] = [60, 120, 300, 600, 1200];
+const NET_TRY_WAIT: u64 = 45;
+/// The WiFi goes off only with a low battery (stock: "turning off wi-fi due to low battery"),
+/// not because the network is gone; on again from WIFI_ON_BATT.
+const WIFI_OFF_BATT: f32 = 3.45;
+const WIFI_ON_BATT: f32 = 3.60;
+static NET_OUTAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NET_LAST_OUTAGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NET_DOWN_SINCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn backoff_after(tries: u32) -> u64 {
+    NET_BACKOFF[(tries.max(1) as usize - 1).min(NET_BACKOFF.len() - 1)]
+}
 
 fn run() {
     start_battery_probe();
@@ -565,7 +587,11 @@ fn run() {
     let (mut sleeps, mut last_slept, mut last_wake) = (0u32, 0u64, String::new());
     let mut last_why = "";
     let mut save = false; // the battery saving mode
-    let mut wifi_off = false; // switched off by the saving mode
+    let mut wifi_off = false; // switched off for a low battery
+    // a lost network: since when, how many tries, when the next one
+    let (mut net_tries, mut net_next) = (0u32, 0u64);
+    // after a boot the access point takes a minute or two: wait for it at most 3 minutes
+    NET_WAIT_UNTIL.store(unix_now() + 180, std::sync::atomic::Ordering::Relaxed);
     let mut hist = hist_load();
     let mut falling = false; // the battery trend is below 0
     let mut by_level = false; // the long sleep because of the voltage alone
@@ -605,21 +631,50 @@ fn run() {
             println!("{}", if now && long { format!("battery {v}: saving mode on (with the long sleep)") } else if now && falling { format!("battery {v}: saving mode on (the trend falls)") } else if now { format!("battery {v}: saving mode on (below {:.2} V)", c.low_batt) } else { format!("battery {v}: saving mode off") });
             save = now;
         }
-        // In the saving mode the WiFi goes off when there is no network (each try costs the
-        // battery), and on again when the mode ends. With a network it stays: on the network
-        // the chip costs little and Home Assistant can still reach the thermostat.
+        // The WiFi goes off only with a low battery, whatever the network does (a lost network
+        // used to switch it off in the saving mode: thermostat B stayed off the network for good
+        // on 9 December), and on again when the battery is back.
         let wifi_wanted = num(&kv("/var/lib/j49-screen/settings"), "wifi").unwrap_or(1) != 0;
-        if save && !wifi_off && wifi_wanted && own_ip().is_none() && awake_since.elapsed() > Duration::from_secs(30) {
-            println!("saving mode: no network, WiFi off until the battery is back");
+        let volts = battery_volts();
+        if !wifi_off && wifi_wanted && volts.map(|v| v < WIFI_OFF_BATT).unwrap_or(false) {
+            println!("battery {:.2} V: WiFi off until the battery is back ({WIFI_ON_BATT:.2} V)", volts.unwrap_or(0.0));
             saving_wifi(false);
             wifi_off = true;
         }
-        if wifi_off && (!save || !wifi_wanted) {
+        if wifi_off && (volts.map(|v| v >= WIFI_ON_BATT).unwrap_or(false) || !wifi_wanted) {
             if wifi_wanted {
                 println!("WiFi on again");
                 saving_wifi(true);
+                NET_WAIT_UNTIL.store(unix_now() + 180, std::sync::atomic::Ordering::Relaxed);
             }
             wifi_off = false;
+        }
+        // a lost network: keep the WiFi on, sleep, try again with growing pauses
+        if wifi_wanted && !wifi_off {
+            use std::sync::atomic::Ordering::Relaxed;
+            let now = unix_now();
+            if own_ip().is_some() {
+                let since = NET_DOWN_SINCE.swap(0, Relaxed);
+                if since > 0 {
+                    let secs = now.saturating_sub(since);
+                    NET_OUTAGES.fetch_add(1, Relaxed);
+                    NET_LAST_OUTAGE.store(secs, Relaxed);
+                    println!("network back after {secs} s ({net_tries} tries)");
+                }
+                net_tries = 0;
+            } else if now >= NET_WAIT_UNTIL.load(Relaxed) {
+                if NET_DOWN_SINCE.load(Relaxed) == 0 {
+                    NET_DOWN_SINCE.store(now, Relaxed);
+                    net_next = now + backoff_after(1);
+                    println!("no network: sleeping on, the next try in {} s", backoff_after(1));
+                } else if now >= net_next {
+                    net_tries += 1;
+                    let _ = Command::new("wpa_cli").args(["-i", "wlan0", "reassociate"]).status();
+                    NET_WAIT_UNTIL.store(now + NET_TRY_WAIT, Relaxed);
+                    net_next = now + NET_TRY_WAIT + backoff_after(net_tries + 1);
+                    println!("no network for {} s: try {net_tries}, the next in {} s", now.saturating_sub(NET_DOWN_SINCE.load(Relaxed)), backoff_after(net_tries + 1));
+                }
+            }
         }
         match blocker(&c, awake_since, save) {
             Err(why) => {
@@ -753,5 +808,13 @@ mod tests {
         assert!(!falling_now(Some(0.0), Some(3.95), true)); // full on a charger
         assert!(!falling_now(Some(0.02), Some(3.75), true));
         assert!(falling_now(None, Some(3.70), true));
+    }
+    #[test]
+    fn network_backoff_grows() {
+        assert_eq!(backoff_after(0), 60);
+        assert_eq!(backoff_after(1), 60);
+        assert_eq!(backoff_after(2), 120);
+        assert_eq!(backoff_after(4), 600);
+        assert_eq!(backoff_after(9), 1200);
     }
 }

@@ -625,6 +625,9 @@ fn states() -> Vec<(&'static str, String)> {
         };
         v.push(("sleep/battery_mode", mode.to_string()));
         v.push(("sleep/battery_saving", if mode == "normal" { "OFF" } else { "ON" }.to_string()));
+        // lost networks (j49-sleep): how many since the start, and how long the last one lasted
+        v.push(("wifi/outages", sl.get("net_outages").cloned().unwrap_or_else(|| "0".into())));
+        v.push(("wifi/last_outage", sl.get("net_last_outage").cloned().unwrap_or_else(|| "0".into())));
         // the change of the battery over the last 4 hours (V per 4 h; j49-sleep), once known
         if let Some(t) = sl.get("trend").filter(|t| !t.is_empty()) {
             v.push(("sleep/battery_trend", t.clone()));
@@ -975,6 +978,14 @@ fn discovery_base(c: &Cfg) -> Vec<(String, String)> {
         (
             t("switch", "screen"),
             format!(r#"{{"name":"@screen@","unique_id":"j49_{id}_screen","state_topic":"{pre}/screen","command_topic":"{pre}/screen/set","icon":"mdi:monitor",{dev}}}"#),
+        ),
+        (
+            t("sensor", "wifi_outages"),
+            format!(r#"{{"name":"@wifi_outages@","unique_id":"j49_{id}_wifi_outages","state_topic":"{pre}/wifi/outages","state_class":"total_increasing","icon":"mdi:wifi-off","entity_category":"diagnostic",{dev}}}"#),
+        ),
+        (
+            t("sensor", "wifi_last_outage"),
+            format!(r#"{{"name":"@wifi_last_outage@","unique_id":"j49_{id}_wifi_last_outage","state_topic":"{pre}/wifi/last_outage","unit_of_measurement":"s","device_class":"duration","icon":"mdi:wifi-alert","entity_category":"diagnostic",{dev}}}"#),
         ),
         (
             t("binary_sensor", "battery_saving"),
