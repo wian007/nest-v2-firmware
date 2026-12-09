@@ -59,7 +59,9 @@ const INSTALLED: &str = "/var/lib/j49/update.installed";
 const PAGE: usize = 2048;
 const TRIES: u32 = 1;
 /// What a new system takes over from the old one (files and whole directories).
-const KEEP: [&str; 5] = ["/etc/wpa_supplicant/wpa_supplicant-wlan0.conf", "/var/lib/j49", "/var/lib/j49-screen", "/etc/dropbear", "/root/.ssh"];
+// (the log of j49-logkeep too: the new system makes previous-boot from it, so the lines before
+// the restart of an update stay; on 5 December that restart twice did not come through)
+const KEEP: [&str; 6] = ["/etc/wpa_supplicant/wpa_supplicant-wlan0.conf", "/var/lib/j49", "/var/lib/j49-screen", "/etc/dropbear", "/root/.ssh", "/var/lib/j49-log"];
 
 fn root() -> String {
     std::env::var("J49_ROOT").unwrap_or_default()

@@ -315,7 +315,12 @@ on and the head unit goes on sleeping. At a wake after 1, 2, 5, 10 and then ever
 tries again (`wpa_cli reassociate`) and stays awake up to 45 s for an address. After a boot it
 waits up to 3 minutes. The WiFi goes off only below 3.45 V and on again from 3.60 V. Before, the
 saving mode switched the WiFi off as soon as the network was gone, and it stayed off until the
-battery was back (thermostat B on 9 December). In Home Assistant: WiFi outages (since the start)
+battery was back (thermostat B on 9 December). An address on `wlan0` is no proof of a link: an access point that drops a sleeping thermostat
+leaves it in place (thermostat B on 9 December: bars on the screen, unknown to the access point).
+So after each wake and every minute `j49-sleep` asks the router with one ARP request (the stock
+software runs `arping` for the same; the router does not answer ping); no answer counts as no
+network (`net_ok=0` in the state file, the WiFi icon and the IP on the status page then show it).
+In Home Assistant: WiFi outages (since the start)
 and Last WiFi outage (seconds); in `/run/j49-sleep.state`: `net_outages=`, `net_last_outage=`,
 `net_down=`.
 

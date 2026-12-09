@@ -25,6 +25,7 @@
 // near (the default): only somebody close to the thermostat (the near sensor). on: also movement
 // anywhere in the room (the far sensor), which on a wall in a living room is most of the evening.
 // off: no movement at all, only the ring.
+mod arp;
 use std::collections::HashMap;
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
@@ -337,7 +338,7 @@ fn blocker(c: &Cfg, awake_since: Instant, save: bool) -> Result<u64, &'static st
     // (only within the window of a try: after a boot, and after each new try of the backoff in
     // run(); between tries the head unit sleeps, as the stock software did)
     let _ = (save, awake_since);
-    if wifi_wanted && own_ip().is_none() && unix_now() < NET_WAIT_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
+    if wifi_wanted && !NET_OK.load(std::sync::atomic::Ordering::Relaxed) && unix_now() < NET_WAIT_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("wifi");
     }
     if let Some(ka) = mqtt_keepalive() {
@@ -441,7 +442,8 @@ fn write_state(state: &str, why: &str, sleeps: u32, last_slept: u64, last_wake: 
     let trend = if tr == i64::MIN { String::new() } else { format!("{:.3}", tr as f32 / 1000.0) };
     let (o, lo, ds) = (NET_OUTAGES.load(std::sync::atomic::Ordering::Relaxed), NET_LAST_OUTAGE.load(std::sync::atomic::Ordering::Relaxed), NET_DOWN_SINCE.load(std::sync::atomic::Ordering::Relaxed));
     let down = if ds > 0 { unix_now().saturating_sub(ds) } else { 0 };
-    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ntrend={trend}\ni2c_stuck={}\nnet_outages={o}\nnet_last_outage={lo}\nnet_down={down}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
+    let net_ok = NET_OK.load(std::sync::atomic::Ordering::Relaxed) as u8;
+    if std::fs::write(&tmp, format!("state={state}\nwhy={why}\nsleeps={sleeps}\nlast_slept={last_slept}\nlast_wake={last_wake}\nsaving={}\nlong={}\nbattery={batt}\ntrend={trend}\ni2c_stuck={}\nnet_ok={net_ok}\nnet_outages={o}\nnet_last_outage={lo}\nnet_down={down}\nt={}\n", save as u8, long as u8, i2c_stuck() as u8, unix_now())).is_ok() {
         let _ = std::fs::rename(&tmp, STATE);
     }
 }
@@ -577,6 +579,9 @@ const WIFI_ON_BATT: f32 = 3.60;
 static NET_OUTAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static NET_LAST_OUTAGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static NET_DOWN_SINCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The link works: an address on wlan0 and the router answers ARP (arp.rs). Checked once after
+/// each wake and every minute while awake.
+static NET_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn backoff_after(tries: u32) -> u64 {
     NET_BACKOFF[(tries.max(1) as usize - 1).min(NET_BACKOFF.len() - 1)]
 }
@@ -590,6 +595,8 @@ fn run() {
     let mut wifi_off = false; // switched off for a low battery
     // a lost network: since when, how many tries, when the next one
     let (mut net_tries, mut net_next) = (0u32, 0u64);
+    // the last check of the router: for which wake, when, and its answer
+    let (mut checked_wake, mut checked_at, mut router_ok) = (None::<Instant>, Instant::now(), true);
     // after a boot the access point takes a minute or two: wait for it at most 3 minutes
     NET_WAIT_UNTIL.store(unix_now() + 180, std::sync::atomic::Ordering::Relaxed);
     let mut hist = hist_load();
@@ -653,7 +660,24 @@ fn run() {
         if wifi_wanted && !wifi_off {
             use std::sync::atomic::Ordering::Relaxed;
             let now = unix_now();
-            if own_ip().is_some() {
+            // an address alone is no link: ask the router (once per wake, and every minute)
+            let ip = own_ip();
+            if let Some(a) = ip.as_deref().and_then(|s| s.parse::<std::net::Ipv4Addr>().ok()) {
+                // (every 10 s while a try waits for the link, else every minute)
+                let every = if !router_ok && now < NET_WAIT_UNTIL.load(Relaxed) { 10 } else { 60 };
+                if checked_wake != Some(awake_since) || checked_at.elapsed() >= Duration::from_secs(every) {
+                    let ok = arp::gateway_answers(a, Duration::from_secs(2)).unwrap_or(true);
+                    if !ok && router_ok {
+                        println!("the router does not answer ARP: the link is gone although wlan0 has an address");
+                    }
+                    router_ok = ok;
+                    checked_wake = Some(awake_since);
+                    checked_at = Instant::now();
+                }
+            }
+            let ok = ip.is_some() && router_ok;
+            NET_OK.store(ok, Relaxed);
+            if ok {
                 let since = NET_DOWN_SINCE.swap(0, Relaxed);
                 if since > 0 {
                     let secs = now.saturating_sub(since);

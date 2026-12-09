@@ -790,6 +790,10 @@ pub fn read_trim(p: &str) -> Option<String> {
 pub fn wlan_up() -> bool {
     read_trim("/sys/class/net/wlan0/operstate").map(|s| s == "up").unwrap_or(false)
 }
+/// The link works as j49-sleep last found it (the router answers ARP); true when it does not say.
+pub fn router_ok() -> bool {
+    std::fs::read_to_string("/run/j49-sleep.state").map(|s| !s.lines().any(|l| l == "net_ok=0")).unwrap_or(true)
+}
 pub const SIOCGIFADDR: libc::c_ulong = 0x8915;
 pub fn iface_ip(name: &str) -> Option<String> {
     let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
@@ -2146,7 +2150,7 @@ pub fn status_rows() -> Vec<(&'static str, String, u32)> {
     let mqtt = kv("/run/j49-mqtt.status", "state");
     // the signal only while the link is up (a value the driver keeps after the link is gone is
     // no signal)
-    let dbm = wifi_dbm().filter(|_| wlan_up());
+    let dbm = wifi_dbm().filter(|_| wlan_up() && router_ok());
     let v = view();
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mem = meminfo.lines().find_map(|l| l.strip_prefix("MemAvailable:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok());
@@ -2167,7 +2171,7 @@ pub fn status_rows() -> Vec<(&'static str, String, u32)> {
     vec![
         // green only while the link to the access point is up: an address stays on wlan0 when the
         // access point has dropped the thermostat (seen 5 December 2026), so it is no proof
-        (t("screen.wifi"), ip.clone().unwrap_or_else(|| t("screen.not_connected").into()), if ip.is_some() && wlan_up() { c::ok() } else { c::error() }),
+        (t("screen.wifi"), ip.clone().unwrap_or_else(|| t("screen.not_connected").into()), if ip.is_some() && wlan_up() && router_ok() { c::ok() } else { c::error() }),
         (t("screen.signal"), dbm.map(|d| format!("{d} DBM")).unwrap_or_else(dash), match dbm { Some(d) if d >= -70 => c::ok(), Some(d) if d >= -80 => c::text(), Some(_) => c::error(), None => c::dim() }),
         (t("screen.mqtt"), match &mqtt { Some(s) if s == "connected" => t("screen.connected").to_string(), Some(s) => s.to_uppercase(), None => dash() }, match &mqtt { Some(s) if s == "connected" => c::ok(), Some(_) => c::error(), None => c::dim() }),
         (t("screen.backplate"), if bpd_file("pir", 20).is_some() { "OK".into() } else { t("screen.no_data").into() }, if bpd_file("pir", 20).is_some() { c::ok() } else { c::error() }),
@@ -2343,7 +2347,7 @@ pub fn spawn_housekeeping() {
             load_debug();
             let link = if !WIFI.load(Ordering::Relaxed) {
                 0
-            } else if wlan_up() && iface_ip("wlan0").is_some() {
+            } else if wlan_up() && iface_ip("wlan0").is_some() && router_ok() {
                 2
             } else {
                 1

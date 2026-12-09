@@ -12,6 +12,7 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/../../../tools:${THISDIR}/files:"
 SRC_URI = "file://j49-sleep/Cargo.toml \
            file://j49-sleep/Cargo.lock \
            file://j49-sleep/src/main.rs \
+           file://j49-sleep/src/arp.rs \
            file://j49-sleep.service \
            "
 

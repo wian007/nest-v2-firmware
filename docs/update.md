@@ -39,8 +39,10 @@ one that runs.
 1. `j49-update` streams the image into the other slot (it is never held in RAM), compares its
    SHA-256 with the one that was announced, and reads the slot back. When either differs, the
    slot is erased again and nothing else changes.
-2. What belongs to this thermostat (WiFi networks, settings, SSH keys) is copied to the
-   `scratch` partition, from where every system takes it at its first start.
+2. What belongs to this thermostat (WiFi networks, settings, SSH keys, and the log of
+   `j49-logkeep`, so that `previous-boot` shows the lines before the restart) is copied to the
+   `scratch` partition, from where every system takes it at its first start. If `scratch` does
+   not mount (after freeing memory it is tried 5 times), the new system is not started.
 3. A record in the partition `env1` asks for a **trial** of the new slot. The thermostat
    restarts.
 4. `nandio`, the first program the kernel starts, counts the trial down and starts the new
