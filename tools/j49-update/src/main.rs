@@ -785,7 +785,21 @@ enum Source<'a> {
     Plain(&'a str),                        // a file, or an https address
     Release(&'a Asset, &'a str, &'a str),  // a file of a release, its repository and token
 }
+/// An update needs this much battery (V). The stock software does the same: "Update waiting
+/// for low battery", "%.1f V required". On 9 December an update started at about 3.5 V; while
+/// it downloaded and wrote, the battery fell below 3.45 V, the WiFi went off and the download
+/// broke off. J49_UPDATE_ANY_BATTERY=1 skips the check (a thermostat on a USB charger reads well).
+const UPDATE_MIN_VOLTS: f32 = 3.70;
+fn battery_volts() -> Option<f32> {
+    let mv: f32 = std::fs::read_to_string(p("/sys/bus/iio/devices/iio:device0/in_voltage0_input")).ok()?.trim().parse().ok()?;
+    Some(mv * 3.0 / 1000.0).filter(|v| *v > 2.0)
+}
 fn install(source: Source, version: &str, want_sha: &str, want_size: Option<u64>, reboot: bool) {
+    if root().is_empty() && std::env::var("J49_UPDATE_ANY_BATTERY").is_err() {
+        if let Some(v) = battery_volts().filter(|v| *v < UPDATE_MIN_VOLTS) {
+            die(&format!("the battery is low ({v:.2} V): an update needs {UPDATE_MIN_VOLTS:.2} V; try again when it has charged"));
+        }
+    }
     let me = running_slot().unwrap_or_else(|| die("cannot tell which slot is running"));
     let other = 1 - me;
     let name = ["root0", "root1"][other];

@@ -2054,8 +2054,12 @@ pub fn update_page() -> ListPage {
     } else {
         (t("screen.up_to_date").into(), c::dim())
     };
+    // j49-update refused: the battery is below what an update needs (3.70 V)
+    let battery_low = st.get("error").map(|e| e.contains("battery is low")).unwrap_or(false);
     let install_v: String = if busy {
         wait_dots().into()
+    } else if battery_low {
+        t("screen.update_battery").into()
     } else if edit && row == 4 {
         t("screen.click_yes").into()
     } else if newer {

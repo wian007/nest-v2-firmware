@@ -313,7 +313,10 @@ its trend never rises above 0).
 "network disconnect backoff" and switches the WiFi off only "due to low battery"): the WiFi stays
 on and the head unit goes on sleeping. At a wake after 1, 2, 5, 10 and then every 20 minutes it
 tries again (`wpa_cli reassociate`) and stays awake up to 45 s for an address. After a boot it
-waits up to 3 minutes. The WiFi goes off only below 3.45 V and on again from 3.60 V. Before, the
+waits up to 3 minutes. The WiFi goes off only below 3.45 V, and on again when the last three values of the battery
+history (every 10 minutes, screen off) are all at 3.60 V or more: a single value read just after
+a long sleep is higher than the battery holds awake (3.60 V at a wake, 3.51 V a minute later on
+10 December), and the WiFi went on and off. While an update runs the WiFi is never switched off. Before, the
 saving mode switched the WiFi off as soon as the network was gone, and it stayed off until the
 battery was back (thermostat B on 9 December). An address on `wlan0` is no proof of a link: an access point that drops a sleeping thermostat
 leaves it in place (thermostat B on 9 December: bars on the screen, unknown to the access point).

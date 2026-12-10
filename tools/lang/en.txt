@@ -78,6 +78,7 @@ screen.check=LOOK NOW
 screen.install=INSTALL
 screen.up_to_date=UP TO DATE
 screen.update_error=ERROR
+screen.update_battery=BATTERY LOW
 screen.hotspot.opening=HOTSPOT OPENS
 screen.hotspot.closing=HOTSPOT CLOSES
 screen.updating=UPDATING

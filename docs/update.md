@@ -36,6 +36,10 @@ switches it on, and installing is always an order.
 The flash memory has two places for a system, `root0` and `root1`. An update never touches the
 one that runs.
 
+0. Below 3.70 V on the battery `j49-update` does not start (as the stock software: "Update
+   waiting for low battery", "%.1f V required"); Settings > Updates then shows BATTERY LOW. On 9
+   December an update started at about 3.5 V, the battery fell below 3.45 V while it wrote, and
+   the download broke off. While an update runs, `j49-sleep` does not switch the WiFi off.
 1. `j49-update` streams the image into the other slot (it is never held in RAM), compares its
    SHA-256 with the one that was announced, and reads the slot back. When either differs, the
    slot is erased again and nothing else changes.

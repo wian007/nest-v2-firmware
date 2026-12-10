@@ -70,6 +70,7 @@ screen.check=NU ZOEKEN
 screen.install=INSTALLEREN
 screen.up_to_date=BIJGEWERKT
 screen.update_error=FOUT
+screen.update_battery=ACCU TE LAAG
 screen.hotspot.opening=HOTSPOT GAAT AAN
 screen.hotspot.closing=HOTSPOT GAAT UIT
 screen.updating=BIJWERKEN

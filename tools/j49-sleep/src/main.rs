@@ -643,12 +643,20 @@ fn run() {
         // on 9 December), and on again when the battery is back.
         let wifi_wanted = num(&kv("/var/lib/j49-screen/settings"), "wifi").unwrap_or(1) != 0;
         let volts = battery_volts();
-        if !wifi_off && wifi_wanted && volts.map(|v| v < WIFI_OFF_BATT).unwrap_or(false) {
+        // (never while j49-update downloads or writes: that would break the update off, as on
+        // 9 December)
+        let updating = kv("/run/j49-update.state").contains_key("busy");
+        if !wifi_off && wifi_wanted && !updating && volts.map(|v| v < WIFI_OFF_BATT).unwrap_or(false) {
             println!("battery {:.2} V: WiFi off until the battery is back ({WIFI_ON_BATT:.2} V)", volts.unwrap_or(0.0));
             saving_wifi(false);
             wifi_off = true;
         }
-        if wifi_off && (volts.map(|v| v >= WIFI_ON_BATT).unwrap_or(false) || !wifi_wanted) {
+        // On again only when the last three values of the history (every 10 minutes, screen off)
+        // are all at WIFI_ON_BATT: one value read just after a long sleep is higher than the
+        // battery holds awake (3.60 V at a wake, 3.51 V a minute later on 10 December), and the
+        // WiFi went on and off again.
+        let rested = hist.len() >= 3 && hist[hist.len() - 3..].iter().all(|(_, mv)| *mv as f32 * 3.0 / 1000.0 >= WIFI_ON_BATT);
+        if wifi_off && (rested || !wifi_wanted) {
             if wifi_wanted {
                 println!("WiFi on again");
                 saving_wifi(true);
