@@ -19,6 +19,7 @@ Supported hardware: the UK/EU backplate with a Heat Link, heating only, one swit
     away_temp=15.0     # target while away, 9.0 .. 32.0 (default 15.0)
     min_off=10         # seconds off before a new start (default 10, 0 .. 600)
     min_on=0           # seconds on before switching off for "warm enough" (default 0, 0 .. 600)
+    valve_exercise=off # on | off: with "Valve", heat 5 minutes after 7 days without heat (default off)
     tz=CET-1CEST,M3.5.0,M10.5.0/3   # optional POSIX time zone rule; this is the default
 
 `j49-screen` rewrites it when the ring changes something and keeps lines it does not know. `bpd`
@@ -83,6 +84,14 @@ cuckoo-nest wiki and were not checked against a meter on our backplate).
   off because the mode is off or the sensor is gone is not delayed.
 - The demand goes to the backplate as `0x82 00 <state>`, repeated every 5 s until the backplate
   acknowledges that state with `0x0006 00 <state>` (`backplate-heatlink-flow.md`).
+- Valve exercise (off by default, `valve_exercise=on` turns it on), only with "Valve" chosen (min_off=10, min_on=0, the default; not with
+  "Boiler" or other times): after 7 days without heat (in any mode), the heat goes on for 5
+  minutes, in the hour from 11:00 local time (`reason=valve exercise`, a line in the log). A valve that stays
+  in one position for months can stick: on 13 December 2026 the zone valve behind the Heat Link
+  (Honeywell VC8015) stuck open and the radiators stayed warm while the thermostat was idle. 5
+  minutes because the Heat Link switched some 2 minutes after the backplate acknowledged "on"
+  (measured the same day). The time of the last switch is in `/var/lib/j49/heat-last-on`;
+  It counts from the first start of this `bpd`, also while it is off.
 - On SIGTERM/SIGINT `bpd` sends "off" before it exits; after a backplate reset it sends the
   current demand again.
 

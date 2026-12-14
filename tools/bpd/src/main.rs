@@ -367,6 +367,32 @@ const MIN_ON: Duration = Duration::from_secs(0);
 const MIN_TIME_MAX_S: u64 = 600;
 const SENSOR_MAX_AGE_S: u64 = 600; // no temperature for 10 minutes: heat off
 const FROST_DEFAULT_C: f32 = 5.0; // frost protection threshold; heats up to 1 C above it
+// Valve exercise: a valve that stays in one position for months can stick (13 December 2026: the
+// zone valve behind the Heat Link stuck open, the heat stayed on while the thermostat was idle).
+// After 7 days without heat the heat goes on for 5 minutes, in the hour from 11:00 local time,
+// only with "Valve" chosen (the default minimum times; a boiler is left alone).
+// 5 minutes because the Heat Link switches only some 2 minutes after the backplate (measured the
+// same day). Off by default: valve_exercise=on in the thermostat file turns it on.
+const EXERCISE_AFTER_S: u64 = 7 * 24 * 3600;
+const EXERCISE_FOR: Duration = Duration::from_secs(300);
+const EXERCISE_HOUR: u32 = 11;
+/// Unix time of the last heat (demand on), kept over restarts.
+const LAST_ON_FILE: &str = "/var/lib/j49/heat-last-on";
+fn read_last_on() -> u64 {
+    std::fs::read_to_string(LAST_ON_FILE).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+fn write_last_on(t: u64) {
+    let tmp = format!("{LAST_ON_FILE}.tmp");
+    if std::fs::write(&tmp, format!("{t}\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, LAST_ON_FILE);
+    }
+}
+/// A valve exercise is due: switched on, no heat since `last_on` for EXERCISE_AFTER_S, and the
+/// local time (minute of the day) in the hour of EXERCISE_HOUR. A clock that is not set yet
+/// (before `last_on`) never makes one due.
+fn exercise_due(enabled: bool, last_on: u64, now: u64, minute_of_day: u32) -> bool {
+    enabled && last_on > 0 && now >= last_on + EXERCISE_AFTER_S && minute_of_day / 60 == EXERCISE_HOUR
+}
 /// Last raw SHT20 temperature in centi-degrees and when it arrived (unix s).
 static LAST_TEMP_C100: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 static LAST_TEMP_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -560,8 +586,15 @@ struct Thermostat {
     /// fan always on; the reversing valve of a heat pump is energized for heating (B)
     fan_on: bool,
     ob_heat: bool,
+    /// the weekly valve exercise (off unless valve_exercise=on)
+    valve_exercise: bool,
 }
 impl Thermostat {
+    /// "Valve" on the web page (district heating): the default minimum times, 10 s off, 0 s on.
+    /// The same test as the page; "Boiler" (180 s / 60 s) or other times are not a valve.
+    fn is_valve(&self) -> bool {
+        self.min_off == MIN_OFF && self.min_on == MIN_ON
+    }
     /// The temperature the control aims for in mode heat.
     fn target(&self) -> f32 {
         if self.away {
@@ -572,7 +605,7 @@ impl Thermostat {
     }
 }
 fn read_thermostat() -> Thermostat {
-    let mut t = Thermostat { heat: false, setpoint: 20.0, offset: -2.0, frost: FROST_DEFAULT_C, schedule: false, away: false, away_temp: AWAY_DEFAULT_C, min_off: MIN_OFF, min_on: MIN_ON, cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false };
+    let mut t = Thermostat { heat: false, setpoint: 20.0, offset: -2.0, frost: FROST_DEFAULT_C, schedule: false, away: false, away_temp: AWAY_DEFAULT_C, min_off: MIN_OFF, min_on: MIN_ON, cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false, valve_exercise: false };
     let mut tz = DEFAULT_TZ.to_string();
     if let Ok(s) = std::fs::read_to_string("/var/lib/j49/thermostat") {
         for l in s.lines() {
@@ -588,6 +621,7 @@ fn read_thermostat() -> Thermostat {
                     "cool_virtual" => t.cool_virtual = v == "on",
                     "fan" => t.fan_on = v == "on",
                     "ob" => t.ob_heat = v == "b",
+                    "valve_exercise" => t.valve_exercise = v == "on",
                     "setpoint" => t.setpoint = v.parse().unwrap_or(t.setpoint).clamp(9.0, 32.0),
                     "offset" => t.offset = v.parse().unwrap_or(t.offset).clamp(-10.0, 10.0),
                     "frost" => t.frost = v.parse().unwrap_or(t.frost).clamp(0.0, 12.0),
@@ -954,6 +988,15 @@ fn sensors_session(mut tty: std::fs::File, path: &str, _interval: Duration, _max
     let mut next_heat = Instant::now();
     let mut switch_tries = 0u32;
     let mut frost_was_on = false;
+    // the valve exercise: when the heat was last on, and the end of an exercise that runs
+    let mut last_on = read_last_on();
+    if last_on == 0 {
+        // first start: count from now (no exercise on the first day)
+        last_on = unix_now();
+        write_last_on(last_on);
+    }
+    // unix time, not Instant: the monotonic clock stops while the head unit is suspended
+    let mut exercise_until: Option<u64> = None;
     // a US backplate (more wires than W1): the control of hvac.rs, and when each circuit was sent
     let mut ctl = hvac::Control::default();
     let mut us_tx = [Instant::now() - Duration::from_secs(60); 13];
@@ -1095,6 +1138,23 @@ fn sensors_session(mut tty: std::fs::File, path: &str, _interval: Duration, _max
                 continue;
             }
             let (mut want, mut reason) = want_heat(&th, demand);
+            let exercise_on = th.valve_exercise && th.is_valve();
+            if want || !exercise_on {
+                exercise_until = None;
+            } else if let Some(until) = exercise_until {
+                if unix_now() < until {
+                    want = true;
+                    reason = "valve exercise";
+                } else {
+                    println!("{} valve exercise done", stamp(start));
+                    exercise_until = None;
+                }
+            } else if exercise_due(exercise_on, last_on, unix_now(), local_time(unix_now()).1) {
+                println!("{} valve exercise: no heat for {} days, heat on for {} s", stamp(start), (unix_now() - last_on) / 86400, EXERCISE_FOR.as_secs());
+                exercise_until = Some(unix_now() + EXERCISE_FOR.as_secs());
+                want = true;
+                reason = "valve exercise";
+            }
             // boiler protection: minimum off and on times. Switching OFF because the mode is off
             // or the sensor is gone is never delayed.
             WAIT_S.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1114,6 +1174,9 @@ fn sensors_session(mut tty: std::fs::File, path: &str, _interval: Duration, _max
                 println!("{} heat demand {} -> {} ({reason})", stamp(start), demand as u8, want as u8);
                 demand = want;
                 demand_since = Instant::now();
+                // on and off both count as "the valve moved": the exercise counts from here
+                last_on = unix_now();
+                write_last_on(last_on);
                 last_switch_tx = Instant::now() - Duration::from_secs(60);
                 switch_tries = 0;
             }
@@ -1327,13 +1390,27 @@ mod tests {
     }
 
     #[test]
+    fn valve_exercise_due() {
+        let last = 1_797_000_000;
+        let week = EXERCISE_AFTER_S;
+        assert!(!exercise_due(true, last, last + week - 1, 11 * 60));
+        assert!(exercise_due(true, last, last + week, 11 * 60));
+        assert!(exercise_due(true, last, last + week + 5, 11 * 60 + 59));
+        assert!(!exercise_due(true, last, last + week, 10 * 60 + 59));
+        assert!(!exercise_due(true, last, last + week, 12 * 60));
+        assert!(!exercise_due(false, last, last + week, 11 * 60));
+        // clock not set yet, or nothing known
+        assert!(!exercise_due(true, last, 100, 11 * 60));
+        assert!(!exercise_due(true, 0, last + week, 11 * 60));
+    }
+    #[test]
     fn thermostat_decisions() {
         use std::sync::atomic::Ordering::Relaxed;
         let set = |c: f32| {
             LAST_TEMP_C100.store((c * 100.0) as i32, Relaxed);
             LAST_TEMP_T.store(unix_now(), Relaxed);
         };
-        let th = |heat, frost| Thermostat { heat, setpoint: 20.0, offset: 0.0, frost, schedule: false, away: false, away_temp: 15.0, min_off: MIN_OFF, min_on: MIN_ON , cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false };
+        let th = |heat, frost| Thermostat { heat, setpoint: 20.0, offset: 0.0, frost, schedule: false, away: false, away_temp: 15.0, min_off: MIN_OFF, min_on: MIN_ON , cool: false, cool_to: 24.0, cool_virtual: false, fan_on: false, ob_heat: false, valve_exercise: false };
         // mode heat: hysteresis around the setpoint
         set(19.6);
         assert_eq!(want_heat(&th(true, 5.0), false).0, true);
