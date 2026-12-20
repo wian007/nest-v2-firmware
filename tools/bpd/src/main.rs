@@ -595,10 +595,11 @@ impl Thermostat {
     fn is_valve(&self) -> bool {
         self.min_off == MIN_OFF && self.min_on == MIN_ON
     }
-    /// The temperature the control aims for in mode heat.
+    /// The temperature the control aims for in mode heat. Away never aims higher than home: an
+    /// away_temp above the setpoint counts as the setpoint.
     fn target(&self) -> f32 {
         if self.away {
-            self.away_temp
+            self.away_temp.min(self.setpoint)
         } else {
             self.setpoint
         }
@@ -1455,6 +1456,12 @@ mod tests {
         t.away = false;
         set(17.0);
         assert_eq!(want_heat(&t, false).0, true);
+        // away with an away_temp above the setpoint: the setpoint (20.0) counts
+        t.away = true;
+        t.away_temp = 27.5;
+        assert_eq!(t.target(), 20.0);
+        set(21.0);
+        assert_eq!(want_heat(&t, false).0, false);
         // no temperature for too long: never heat
         LAST_TEMP_T.store(unix_now() - SENSOR_MAX_AGE_S - 5, Relaxed);
         assert_eq!(want_heat(&th(true, 5.0), true), (false, "no temperature"));

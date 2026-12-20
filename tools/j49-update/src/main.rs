@@ -769,6 +769,12 @@ fn wifi_verdict(off: bool, configured: bool, ap: bool, up: bool, addr: bool) -> 
 /// Err: why not, and whether it is WiFi (which gets more time than the services).
 fn health() -> Result<(), (String, bool)> {
     for s in HEALTH_SERVICES {
+        // a system built without one of them (a build on top of this one, without the
+        // backplate daemon): not installed is not broken
+        let load = Command::new("systemctl").args(["show", "-p", "LoadState", "--value", s]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        if load == "not-found" {
+            continue;
+        }
         if !Command::new("systemctl").args(["is-active", "--quiet", s]).status().map(|x| x.success()).unwrap_or(false) {
             return Err((format!("the service {s} does not run"), false));
         }

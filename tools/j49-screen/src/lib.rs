@@ -1759,7 +1759,7 @@ pub fn dial_data() -> DialData {
     let v = view();
     // the number on the dial: the cool target in mode cool, else the heat target (auto: the
     // lower one; the upper one is on the line below)
-    let target = if v.away { v.away_temp } else if v.mode == MODE_COOL { v.cool_to } else { v.setpoint };
+    let target = if v.away { v.away_temp.min(v.setpoint) } else if v.mode == MODE_COOL { v.cool_to } else { v.setpoint };
     let heating = v.demand && v.relay && !v.cooling;
     let cooling = v.cooling;
     let col = if !v.heat_mode {

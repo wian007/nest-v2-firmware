@@ -16,7 +16,7 @@ Supported hardware: the UK/EU backplate with a Heat Link, heating only, one swit
     frost=5.0          # frost protection threshold used in mode off; 0 disables it
     schedule=on        # on | off: follow /var/lib/j49/schedule
     away=off           # on = nobody home: in mode heat the target is away_temp, not setpoint
-    away_temp=15.0     # target while away, 9.0 .. 32.0 (default 15.0)
+    away_temp=15.0     # target while away, 9.0 .. 32.0 (default 15.0); never above the setpoint
     min_off=10         # seconds off before a new start (default 10, 0 .. 600)
     min_on=0           # seconds on before switching off for "warm enough" (default 0, 0 .. 600)
     valve_exercise=off # on | off: with "Valve", heat 5 minutes after 7 days without heat (default off)
@@ -62,7 +62,7 @@ clock is set (year 2025 or later).
     mode=heat
     setpoint=20.5
     away=0             # 1 while away
-    target=20.5        # what the control aims for: setpoint, or away_temp while away
+    target=20.5        # what the control aims for: setpoint, or while away the lower of away_temp and setpoint
     wait=0             # seconds until the heating may start (minimum off time); 0 = not waiting
     room=19.84         # corrected room temperature (absent without a fresh reading)
     reason=below setpoint

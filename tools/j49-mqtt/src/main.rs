@@ -537,13 +537,20 @@ fn states() -> Vec<(&'static str, String)> {
     let mode = ha_mode(th.get("mode").map(|s| s.as_str()).unwrap_or("off"));
     let heat_to = th.get("setpoint").cloned().unwrap_or_else(|| "20.0".into());
     let cool_to = th.get("cool_setpoint").cloned().unwrap_or_else(|| "24.0".into());
+    // away in a heat mode: bpd aims for away_temp, never above the setpoint (bpd Thermostat::target)
+    let away = th.get("away").map(|s| s == "on").unwrap_or(false);
+    let away_to = th.get("away_temp").and_then(|s| s.parse::<f32>().ok()).unwrap_or(15.0);
+    let heat_aim = match heat_to.parse::<f32>() {
+        Ok(sp) if away && mode != "cool" => format!("{:.1}", away_to.min(sp)),
+        _ => heat_to.clone(),
+    };
     let mut v: Vec<(&'static str, String)> = vec![
         ("climate/mode", mode.to_string()),
         ("climate/setpoint", heat_to.clone()),
-        // the one target of the mode: the cool target in mode cool, else the heat target
-        ("climate/target", if mode == "cool" { cool_to.clone() } else { heat_to.clone() }),
+        // the one target of the mode: the cool target in mode cool, else what bpd aims for
+        ("climate/target", if mode == "cool" { cool_to.clone() } else { heat_aim.clone() }),
         // mode auto (heat_cool): the two targets
-        ("climate/low", heat_to),
+        ("climate/low", heat_aim),
         ("climate/high", cool_to),
         ("climate/fan", if th.get("fan").map(|s| s == "on").unwrap_or(false) { "on" } else { "auto" }.to_string()),
         ("schedule/enabled", if th.get("schedule").map(|s| s == "on").unwrap_or(false) { "ON" } else { "OFF" }.to_string()),
@@ -1143,7 +1150,9 @@ fn session(c: &Cfg) -> std::io::Result<()> {
                     let topic = String::from_utf8_lossy(&body[2..2 + tl]).to_string();
                     let payload = String::from_utf8_lossy(&body[2 + tl + skip..]).to_string();
                     if let Some(what) = topic.strip_prefix(&format!("{}/", c.prefix)).and_then(|t| t.strip_suffix("/set")) {
-                        eprintln!("command {what}");
+                        // the payload too, on one line and short: commands carry no secrets
+                        let shown: String = payload.chars().map(|c| if c.is_control() { ' ' } else { c }).take(80).collect();
+                        eprintln!("command {what} = {shown}{}", if payload.chars().count() > 80 { "..." } else { "" });
                         command(what, &payload);
                         next_pub = Instant::now(); // report the new state at once
                     }
